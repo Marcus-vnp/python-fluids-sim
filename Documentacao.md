@@ -280,3 +280,20 @@ $$
 $$
 
 Perto do cursor, a aceleração radial cresce aproximadamente como uma constante positiva vezes $\mathbf r$. Sua divergência é positiva nessa região, o que pode gerar divergência positiva na velocidade perturbada. O projeto usa um campo prescrito com transporte de um escalar passivo. A forma advectiva e a forma conservativa diferem pelo termo $c\,\nabla\cdot\mathbf V$ e coincidem somente quando esse termo se anula. O modelo admite divergência não nula, não impõe conservação rigorosa de massa, não resolve Navier–Stokes incompressível e o círculo representa alcance de força, sem impor a fronteira impermeável de um obstáculo sólido.
+
+### Experimentos com eventos Pygame
+
+As capturas mostram a saída real do renderizador com o campo rotacional. À esquerda e no centro da mancha, clique ou segure o botão direito e compare com o estado inicial. Use F2 para observar as velocidades e F3 para acompanhar a mancha. O teste visual usou eventos reproduzíveis com intervalo real de referência de 1/60 s. A avaliação com mouse físico permanece pendente.
+
+![Mancha antes do clique, após um clique no mesmo frame, durante a repulsão estática e após soltar](evidencias/repulsao-estatica.png)
+
+![Comparação dos raios 36, 144 e 240 px, repulsão em movimento e interação com os dois botões antes e após soltar](evidencias/repulsao-comparacao.png)
+
+| Experimento | Resultado observado |
+| --- | --- |
+| Clique e soltura no mesmo frame | Pico perturbado de 0,829 m/s. Após 0,5 s reais, a diferença máxima de concentração para o controle sem interação foi 0,236. |
+| Segurar no centro com raio de 144 px | A diferença máxima para o controle foi 0,326 em 0,5 s, 0,393 em 1 s e 0,424 no último frame pressionado. |
+| Raios de 36, 144 e 240 px | A extensão da deformação aumentou com o raio. Os picos perturbados no último frame pressionado foram de 1,593, 1,759 e 1,762 m/s. |
+| Repulsão em movimento | As setas em F2 responderam ao gesto ao longo da trajetória. O pico no último frame pressionado foi 0,602 m/s. |
+| Soltura | No ensaio estático de 144 px, o pico caiu de 1,759 para 0,928 m/s em cerca de 0,53 s reais. A mancha continuou deformada em relação ao controle. |
+| Dois botões | Em F3, o HUD exibiu “Combinado” e os vetores desviaram junto com a mancha. O pico no último frame pressionado foi 1,049 m/s. |
