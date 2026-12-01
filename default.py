@@ -45,3 +45,6 @@ VELOCIDADE_MINIMA = 0.02   # m/s simulado
 COR_VETOR = (111, 224, 247)
 COR_CONTORNO_VETOR = (13, 49, 63)
 FUNDO_VETORES = (8, 16, 22)
+
+# Largura da gaussiana radial em relação ao raio na tela.
+FATOR_SIGMA_RADIAL = 1 / 3

@@ -6,7 +6,7 @@ import numpy as np
 
 from calcs import pixel_para_fisico
 from default import (
-    ACELERACAO_MAXIMA, AMORTECIMENTO, Dx, Dy, GANHO_MOUSE, HORIZONTAL,
+    ACELERACAO_MAXIMA, AMORTECIMENTO, Dx, Dy, FATOR_SIGMA_RADIAL, GANHO_MOUSE, HORIZONTAL,
     INTERVALO_REAL_MAXIMO, MAX_AMOSTRAS, MAX_SEGMENTOS, PASSO_RAIO, PERTURBACAO_MAXIMA,
     RAIO_INICIAL, RAIO_MAXIMO, RAIO_MINIMO, TAMANHO_CELULA_X,
     TAMANHO_CELULA_Y, VERTICAL,
@@ -51,13 +51,19 @@ class Arraste:
         self.raio = min(RAIO_MAXIMO, max(RAIO_MINIMO, self.raio + passos * PASSO_RAIO))
 
 
-def somar_gaussiana(ax, ay, X, Y, centro, raio, forca):
-    """Acumula só no retângulo que contém o disco, recortado pelo domínio."""
+def _janela_gaussiana(centro, raio):
     x, y = centro
     rx = raio * Dx / TAMANHO_CELULA_X
     ry = raio * Dy / TAMANHO_CELULA_Y
     janela = np.s_[max(0, ceil((x-rx)/Dx)):int((x+rx)/Dx)+1,
                    max(0, ceil((y-ry)/Dy)):int((y+ry)/Dy)+1]
+    return janela, rx, ry
+
+
+def somar_gaussiana(ax, ay, X, Y, centro, raio, forca):
+    """Acumula só no retângulo que contém o disco, recortado pelo domínio."""
+    x, y = centro
+    janela, rx, ry = _janela_gaussiana(centro, raio)
     q2 = ((X[janela] - x) / rx)**2 + ((Y[janela] - y) / ry)**2
     # Gaussiana de sigma = raio/3, deslocada para chegar a zero no corte.
     cauda = exp(-4.5)
@@ -111,3 +117,18 @@ def integrar_perturbacao(u, v, ax, ay, dt):
     divisor = np.maximum(1.0, np.hypot(u, v) / PERTURBACAO_MAXIMA)
     u /= divisor
     v /= divisor
+
+
+def somar_repulsao(ax, ay, X, Y, centro, raio, intensidade):
+    """Acumula aceleração (ou impulso) radial com alcance circular em pixels."""
+    janela, rx, ry = _janela_gaussiana(centro, raio)
+    dx = X[janela] - centro[0]
+    dy = Y[janela] - centro[1]
+    q2 = (dx / rx)**2 + (dy / ry)**2
+    # Mantém o pico em sigma e faz a cauda chegar suavemente a zero.
+    cauda = np.clip((q2 - 4/9) / (1 - 4/9), 0, 1)
+    corte = 1 - cauda**2 * (3 - 2*cauda)
+    peso = np.exp(-0.5 * q2 / FATOR_SIGMA_RADIAL**2) * corte
+    fator = intensidade / (max(rx, ry) * FATOR_SIGMA_RADIAL)
+    ax[janela] += fator * peso * dx
+    ay[janela] += fator * peso * dy
