@@ -61,10 +61,11 @@ def desenhar_corante(tela, grade_rgb, c):
     pg.transform.smoothscale(grade_rgb, tela.get_size(), tela)
 
 
-def desenhar_interacao(tela, cursor, raio, forca):
+def desenhar_interacao(tela, cursor, raio, forca, radial=False):
     if cursor is None:
         return
-    pg.draw.circle(tela, (138, 146, 148), cursor, raio, 1)
+    cor_raio = COR_INTERACAO_RADIAL if radial else (138, 146, 148)
+    pg.draw.circle(tela, cor_raio, cursor, raio, 2 if radial else 1)
     intensidade = np.hypot(*forca) / ACELERACAO_MAXIMA
     if intensidade == 0:
         return

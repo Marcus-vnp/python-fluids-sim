@@ -51,3 +51,4 @@ INTENSIDADE_REPULSAO = 10.0     # m / (s simulado)²
 IMPULSO_RADIAL_INICIAL = 1.4    # m / s simulado
 FATOR_SIGMA_RADIAL = 1 / 3      # sigma em relação ao raio do círculo na tela
 MAX_IMPULSOS_RADIAIS = 8        # por frame
+COR_INTERACAO_RADIAL = (75, 229, 245)

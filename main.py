@@ -110,12 +110,17 @@ def main():
             desenhar_vetores(tela, u_total, v_total, passo, sobre_corante=modo == "Combinado")
         if arraste.anterior is None:
             forca = (0.0, 0.0)
-        desenhar_interacao(tela, arraste.cursor, arraste.raio, forca)
+        radial_ativo = repulsao.centro is not None
+        direcional_ativo = arraste.anterior is not None
+        desenhar_interacao(tela, arraste.cursor, arraste.raio, forca, radial_ativo)
+        interacoes = (("Inativo", "Direcional"), ("Repulsivo", "Combinado"))
+        nome_interacao = interacoes[radial_ativo][direcional_ativo]
         estado = "PAUSADO" if pausado else "rodando"
         texto = f"Campo: {campo_atual} | dt: {dt:.4f} | {estado} | Raio: {arraste.raio} px"
         texto += f" | Modo: {modo}"
         if modo != "Corante":
             texto += f" | Densidade: {nome_densidade}"
+        texto += f" | Interação: {nome_interacao}"
         tela.blit(fonte.render(texto, True, (230, 230, 230), FUNDO_VETORES), (10, 10))
         pg.display.flip()
 
