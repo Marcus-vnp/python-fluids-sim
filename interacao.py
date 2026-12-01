@@ -8,6 +8,7 @@ from calcs import pixel_para_fisico
 from default import (
     ACELERACAO_MAXIMA, AMORTECIMENTO, Dx, Dy, GANHO_MOUSE, HORIZONTAL,
     INTERVALO_REAL_MAXIMO, MAX_AMOSTRAS, MAX_SEGMENTOS, PASSO_RAIO, PERTURBACAO_MAXIMA,
+    FATOR_SIGMA_RADIAL, IMPULSO_RADIAL_INICIAL, INTENSIDADE_REPULSAO, MAX_IMPULSOS_RADIAIS,
     RAIO_INICIAL, RAIO_MAXIMO, RAIO_MINIMO, TAMANHO_CELULA_X,
     TAMANHO_CELULA_Y, VERTICAL,
 )
@@ -51,13 +52,19 @@ class Arraste:
         self.raio = min(RAIO_MAXIMO, max(RAIO_MINIMO, self.raio + passos * PASSO_RAIO))
 
 
-def somar_gaussiana(ax, ay, X, Y, centro, raio, forca):
-    """Acumula só no retângulo que contém o disco, recortado pelo domínio."""
+def _janela_gaussiana(centro, raio):
     x, y = centro
     rx = raio * Dx / TAMANHO_CELULA_X
     ry = raio * Dy / TAMANHO_CELULA_Y
     janela = np.s_[max(0, ceil((x-rx)/Dx)):int((x+rx)/Dx)+1,
                    max(0, ceil((y-ry)/Dy)):int((y+ry)/Dy)+1]
+    return janela, rx, ry
+
+
+def somar_gaussiana(ax, ay, X, Y, centro, raio, forca):
+    """Acumula só no retângulo que contém o disco, recortado pelo domínio."""
+    x, y = centro
+    janela, rx, ry = _janela_gaussiana(centro, raio)
     q2 = ((X[janela] - x) / rx)**2 + ((Y[janela] - y) / ry)**2
     # Gaussiana de sigma = raio/3, deslocada para chegar a zero no corte.
     cauda = exp(-4.5)
@@ -66,20 +73,15 @@ def somar_gaussiana(ax, ay, X, Y, centro, raio, forca):
     ay[janela] += forca[1] * peso
 
 
-def aceleracao_trajetoria(segmentos, raio, dt_real, X, Y, ax, ay):
-    """Média espacial do gesto no frame. Retorna a última aceleração da seta."""
-    ax.fill(0)
-    ay.fill(0)
-    if not segmentos or not 0 < dt_real <= INTERVALO_REAL_MAXIMO:
-        return (0.0, 0.0)
-
+def _amostrar_trajetoria(segmentos, raio):
+    """Pontos médios ao longo do arco, com custo limitado por frame."""
     inicios, fins = np.asarray(segmentos, dtype=float).transpose(1, 0, 2)
     deltas = fins - inicios
     comprimentos = np.hypot(deltas[:, 0], deltas[:, 1])
     acumulado = np.cumsum(comprimentos)
     distancia = acumulado[-1]
     if not np.isfinite(distancia) or distancia <= 0:
-        return (0.0, 0.0)
+        return None
 
     # Pontos médios equidistantes no arco, sem privilegiar eventos mais densos.
     n = min(MAX_AMOSTRAS, max(1, ceil(distancia / (raio / 6))))
@@ -88,15 +90,27 @@ def aceleracao_trajetoria(segmentos, raio, dt_real, X, Y, ax, ay):
     fracao = 1 - (acumulado[indices] - arcos) / comprimentos[indices]
     pontos = inicios[indices] + fracao[:, None] * deltas[indices]
 
+    return pontos, deltas[indices] / comprimentos[indices, None], distancia
+
+
+def aceleracao_trajetoria(segmentos, raio, dt_real, X, Y, ax, ay):
+    """Média espacial do gesto no frame. Retorna a última aceleração da seta."""
+    ax.fill(0)
+    ay.fill(0)
+    if not segmentos or not 0 < dt_real <= INTERVALO_REAL_MAXIMO:
+        return (0.0, 0.0)
+    amostras = _amostrar_trajetoria(segmentos, raio)
+    if amostras is None:
+        return (0.0, 0.0)
+    pontos, direcoes, distancia = amostras
     # Velocidade média em pixels/s real, com a direção local de cada segmento.
-    direcoes = deltas[indices] / comprimentos[indices, None]
     direcoes *= (Dx / TAMANHO_CELULA_X, -Dy / TAMANHO_CELULA_Y)
     impulsos = direcoes * (GANHO_MOUSE * distancia)
     # Limitar antes da divisão evita overflow mesmo para dt_real muito pequeno.
     tempo_minimo = np.hypot(impulsos[:, 0], impulsos[:, 1]) / ACELERACAO_MAXIMA
     aceleracoes = impulsos / np.maximum(dt_real, tempo_minimo)[:, None]
     for ponto, aceleracao in zip(pontos, aceleracoes):
-        somar_gaussiana(ax, ay, X, Y, pixel_para_fisico(*ponto), raio, aceleracao / n)
+        somar_gaussiana(ax, ay, X, Y, pixel_para_fisico(*ponto), raio, aceleracao / len(pontos))
     return tuple(aceleracoes[-1])
 
 
@@ -111,3 +125,70 @@ def integrar_perturbacao(u, v, ax, ay, dt):
     divisor = np.maximum(1.0, np.hypot(u, v) / PERTURBACAO_MAXIMA)
     u /= divisor
     v /= divisor
+
+
+def somar_repulsao(ax, ay, X, Y, centro, raio, intensidade):
+    """Acumula aceleração (ou impulso) radial com alcance circular em pixels."""
+    janela, rx, ry = _janela_gaussiana(centro, raio)
+    dx = X[janela] - centro[0]
+    dy = Y[janela] - centro[1]
+    q2 = (dx / rx)**2 + (dy / ry)**2
+    # Mantém o pico em sigma e faz a cauda chegar suavemente a zero.
+    cauda = np.clip((q2 - 4/9) / (1 - 4/9), 0, 1)
+    corte = 1 - cauda**2 * (3 - 2*cauda)
+    peso = np.exp(-0.5 * q2 / FATOR_SIGMA_RADIAL**2) * corte
+    fator = intensidade / (max(rx, ry) * FATOR_SIGMA_RADIAL)
+    ax[janela] += fator * peso * dx
+    ay[janela] += fator * peso * dy
+
+
+class Repulsao:
+    def __init__(self):
+        self.centro = None
+        self.segmentos = []
+        self.impulsos = []
+
+    def pressionar(self, pos, raio):
+        if self.centro is None and pos is not None:
+            self.centro = pos
+            if len(self.impulsos) < MAX_IMPULSOS_RADIAIS:
+                self.impulsos.append((pos, raio))
+
+    def mover(self, pos, pressionado):
+        if pos is None or not pressionado:
+            self.soltar()
+        if self.centro is not None and pos != self.centro:
+            if len(self.segmentos) < MAX_SEGMENTOS:
+                self.segmentos.append((self.centro, pos))
+            self.centro = pos
+
+    def soltar(self):
+        self.centro = None
+        self.segmentos.clear()
+
+    def cancelar(self):
+        self.soltar()
+        self.impulsos.clear()
+
+    def contribuir(self, u, v, ax, ay, X, Y, raio, dt_real, direcional):
+        """Aplica os saltos de velocidade e soma a aceleração do frame."""
+        if 0 < dt_real <= INTERVALO_REAL_MAXIMO:
+            for pos, alcance in self.impulsos:
+                somar_repulsao(u, v, X, Y, pixel_para_fisico(*pos), alcance,
+                              IMPULSO_RADIAL_INICIAL)
+            if self.centro is not None:
+                pontos = [self.centro]
+                if self.segmentos:
+                    pontos, _, _ = _amostrar_trajetoria(self.segmentos, raio)
+                intensidade = INTENSIDADE_REPULSAO / len(pontos)
+                for pos in pontos:
+                    somar_repulsao(ax, ay, X, Y, pixel_para_fisico(*pos), raio, intensidade)
+                if direcional:
+                    divisor = np.maximum(1.0, np.hypot(ax, ay) / ACELERACAO_MAXIMA)
+                    ax /= divisor
+                    ay /= divisor
+        self.limpar_frame()
+
+    def limpar_frame(self):
+        self.segmentos.clear()
+        self.impulsos.clear()

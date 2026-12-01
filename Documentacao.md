@@ -211,3 +211,114 @@ Médias em FPS no loop completo, com a grade de 128 × 72 e a janela de 1280 × 
 | F3 Combinado | Alta | 67,04 | 61,95 | 52,19 |
 
 Na densidade padrão, os dois modos com vetores atingiram a meta de 60 FPS na janela gráfica. Em F3 com densidade alta, desenhar até 2304 setas com contorno sobre o corante reduziu a média para 52,19 FPS nessa máquina. As médias são de execuções curtas. Os testes verificaram gestos reproduzíveis e as capturas do renderizador. A avaliação com mouse físico permanece pendente.
+
+## Repulsão radial pelo botão direito
+
+| Controle | Efeito |
+| --- | --- |
+| Clique direito | Aplica um salto localizado de velocidade, inclusive se a soltura chegar no mesmo frame. |
+| Segurar o direito | Mantém uma aceleração repulsiva mesmo com o cursor parado. O círculo ciano indica o alcance. |
+| Arrastar com o direito | Leva a região de repulsão pelo caminho do cursor. |
+| Arrastar com o esquerdo | Aplica a força direcional em função do movimento. Com os dois botões acionados, as contribuições se somam. |
+| Scroll | Ajusta o raio compartilhado de 36 a 240 px, em passos de 12 px. O padrão é 144 px. |
+| F1 / F2 / F3 e G | Mostram corante, velocidades ou sobreposição e alternam a densidade visual das setas. |
+| Espaço, R e 1 / 2 | Pausam ou retomam, restauram o corante e selecionam o campo base, respectivamente. Cancelam o gesto ativo. |
+
+A soltura interrompe a aceleração radial e deixa a velocidade residual decair. Após pausa, reset, troca de campo, perda de foco ou saída do cursor da janela, um novo pressionamento dentro da área é necessário. Eventos de movimento com o botão ainda segurado não rearmam a interação. O HUD mostra se os botões de interação estão ativos e permite distinguir os estados inativo, direcional, repulsivo e combinado.
+
+### Geometria da força
+
+Para um nó físico $Q=(X,Y)$ e a posição física do cursor $P=(x_m,y_m)$, o vetor posição relativa é $\mathbf r=Q-P$. Na tela, cada metro físico corresponde a uma quantidade diferente de pixels por eixo. Para fazer a influência coincidir com o círculo desenhado, a distância é a norma euclidiana **na tela**, normalizada pelo raio $R$ em pixels. Com $R_x=R/1279$ m e $R_y=R/719$ m, temos
+
+$$
+q^2=\left(\frac{X-x_m}{R_x}\right)^2+\left(\frac{Y-y_m}{R_y}\right)^2.
+$$
+
+A contribuição física aponta ao longo de $\mathbf r$. Se $f=1/3$ e $\sigma_{\rm ref}=f\max(R_x,R_y)$, a aceleração é
+
+$$
+\mathbf a_r=A\frac{\mathbf r}{\sigma_{\rm ref}}
+              e^{-q^2/(2f^2)}T(q),
+\qquad
+T(q)=1-s^2(3-2s),
+\qquad
+s=\operatorname{clip}\left(\frac{q^2-4/9}{1-4/9},0,1\right).
+$$
+
+A aceleração vale zero no centro, onde $\mathbf r=0$, sem dividir pela distância ao centro. Ao longo de cada raio, o módulo cresce como $q\,e^{-q^2/(2f^2)}$ até atingir o pico em $q=f$ e depois decai. O corte começa em $2R/3$ e chega a zero suavemente em $R$, com derivada nula no limite. A simetria circular vale para o campo projetado na tela. Em metros, os contornos de alcance são elipses e a magnitude máxima depende da direção. A contribuição é calculada com NumPy apenas no retângulo que contém o círculo, recortado nas bordas da grade.
+
+### Impulso, aceleração e amortecimento
+
+| Parâmetro | Padrão e efeito |
+| --- | --- |
+| `INTENSIDADE_REPULSAO` | $A=10$ m/s² simulados. O pico contínuo é de até $10/\sqrt e\approx 6{,}07$ m/s². |
+| `IMPULSO_RADIAL_INICIAL` | 1,4 m/s simulados. Usa o mesmo perfil espacial e produz um salto de até $1{,}4/\sqrt e\approx0{,}85$ m/s por clique, antes do amortecimento. |
+| `FATOR_SIGMA_RADIAL` | $1/3$ do raio em pixels. Define a escala espacial e, com o valor padrão, a posição do pico. |
+| `MAX_IMPULSOS_RADIAIS` | Até oito pressionamentos por frame. Limita o trabalho em lotes de eventos muito grandes. |
+| `COR_INTERACAO_RADIAL` | Ciano RGB (75, 229, 245). Marca visualmente o círculo ativo. |
+
+O impulso é aplicado no ponto e com o raio do pressionamento, uma vez por gesto. A aceleração contínua usa o centro atual com o cursor parado. Em movimento, é aproximada pela média de até 96 amostras equidistantes ao longo dos segmentos recebidos naquele frame. A média preserva a escala da aceleração quando o sistema entrega mais eventos. A distância-alvo entre amostras é $R/6$. O limite de 128 segmentos e o teto de amostras reduzem o detalhe em trajetórias excepcionalmente longas dentro de um frame.
+
+Seja $\mathbf J$ o salto total de velocidade devido aos novos cliques, $h$ o intervalo simulado e $\mathbf a=\mathbf a_{\rm direcional}+\mathbf a_r$ a aceleração média composta. O integrador existente calcula
+
+$$
+\mathbf p_{n+1}=(\mathbf p_n+\mathbf J)e^{-\lambda h}
+              +\mathbf a\frac{1-e^{-\lambda h}}{\lambda},
+\qquad \lambda=3{,}2\ (\mathrm{s\ simulados})^{-1}.
+$$
+
+O amortecimento é aplicado uma vez. O integrador usa `expm1` para evitar cancelamento numérico perto de zero e, para $\lambda=0$, o fator da aceleração vale $h$. A norma da aceleração combinada é limitada a 48 m/s² e a da velocidade perturbada a 2 m/s. Quadros com intervalos nulos, inválidos ou acima de 50 ms descartam as contribuições radiais daquele frame. Enquanto o botão continuar ativo, a repulsão volta no próximo intervalo válido. Com o campo total, o simulador recalcula o passo adaptativo e aplica as restrições de advecção e difusão descritas anteriormente. O mesmo campo total alimenta as setas em F2 e F3.
+
+### Advecção, divergência e interpretação
+
+A concentração muda pela equação $\partial_t c+\mathbf V\cdot\nabla c=D\nabla^2 c$ na grade original de 128 × 72. A repulsão separa trajetórias próximas do cursor e desloca o corante ao longo delas. A difusão suaviza as transições. No centro da mancha, o transporte pode alargar a região de alta concentração e formar um platô, como nas capturas. Em um ponto deslocado da mancha, pode levar o corante para longe daquela vizinhança. A concentração local depende dos valores que chegam pelas trajetórias e da difusão.
+
+A divergência de $\mathbf V=(u,v)$ mede a expansão local do campo
+
+$$
+\nabla\cdot\mathbf V=\frac{\partial u}{\partial x}+\frac{\partial v}{\partial y}.
+$$
+
+Perto do cursor, a aceleração radial cresce aproximadamente como uma constante positiva vezes $\mathbf r$. Sua divergência é positiva nessa região, o que pode gerar divergência positiva na velocidade perturbada. O projeto usa um campo prescrito com transporte de um escalar passivo. A forma advectiva e a forma conservativa diferem pelo termo $c\,\nabla\cdot\mathbf V$ e coincidem somente quando esse termo se anula. O modelo admite divergência não nula, não impõe conservação rigorosa de massa, não resolve Navier–Stokes incompressível e o círculo representa alcance de força, sem impor a fronteira impermeável de um obstáculo sólido.
+
+### Experimentos com eventos Pygame
+
+As capturas mostram a saída real do renderizador com o campo rotacional. À esquerda e no centro da mancha, clique ou segure o botão direito e compare com o estado inicial. Use F2 para observar as velocidades e F3 para acompanhar a mancha. O teste visual usou eventos reproduzíveis com intervalo real de referência de 1/60 s. A avaliação com mouse físico permanece pendente.
+
+![Mancha antes do clique, após um clique no mesmo frame, durante a repulsão estática e após soltar](evidencias/repulsao-estatica.png)
+
+![Comparação dos raios 36, 144 e 240 px, repulsão em movimento e interação com os dois botões antes e após soltar](evidencias/repulsao-comparacao.png)
+
+| Experimento | Resultado observado |
+| --- | --- |
+| Clique e soltura no mesmo frame | Pico perturbado de 0,829 m/s. Após 0,5 s reais, a diferença máxima de concentração para o controle sem interação foi 0,236. |
+| Segurar no centro com raio de 144 px | A diferença máxima para o controle foi 0,326 em 0,5 s, 0,393 em 1 s e 0,424 no último frame pressionado. |
+| Raios de 36, 144 e 240 px | A extensão da deformação aumentou com o raio. Os picos perturbados no último frame pressionado foram de 1,593, 1,759 e 1,762 m/s. |
+| Repulsão em movimento | As setas em F2 responderam ao gesto ao longo da trajetória. O pico no último frame pressionado foi 0,602 m/s. |
+| Soltura | No ensaio estático de 144 px, o pico caiu de 1,759 para 0,928 m/s em cerca de 0,53 s reais. A mancha continuou deformada em relação ao controle. |
+| Dois botões | Em F3, o HUD exibiu “Combinado” e os vetores desviaram junto com a mancha. O pico no último frame pressionado foi 1,049 m/s. |
+
+### Testes e desempenho da repulsão
+
+A base `fb7c7ab` passou nos 23 testes anteriores. A branch com repulsão passou em 34 testes. Os novos casos verificam o perfil, a trajetória, a superposição, o clique dentro de um frame, a interrupção e o amortecimento. A repulsão estática durante 1 s real produz o mesmo campo final a 25, 50 e 100 FPS, dentro da tolerância de $10^{-12}$, com diferenças de discretização na concentração. O quadro do clique também foi reproduzido a partir da concentração anterior e do campo total observado, usando apenas o solver original.
+
+As médias abaixo foram medidas em Fedora 44, Ryzen 7 5700U, Python 3.14.10, NumPy 2.5.5 e pygame-ce 2.5.8, com o driver SDL `dummy`, janela de 1280 × 720 e densidade média nos modos vetoriais. Cada combinação usou o relógio real do Pygame com alvo de 60 FPS, 25 quadros de aquecimento e 120 quadros medidos. Antes e depois usaram o mesmo roteiro para repouso e arraste direcional. Os resultados incluem o limitador de FPS e medem o loop sem compositor gráfico.
+
+| Interação, raio de 144 px | F1 antes | F1 depois | F2 antes | F2 depois | F3 antes | F3 depois |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Inativa | 61,10 | 61,12 | 61,35 | 61,14 | 61,19 | 61,27 |
+| Direcional | 61,31 | 61,41 | 60,91 | 61,37 | 61,25 | 61,23 |
+| Repulsiva, cursor parado | — | 61,24 | — | 61,33 | — | 61,31 |
+| Repulsiva em movimento | — | 61,29 | — | 60,89 | — | 61,36 |
+| Dois botões em movimento | — | 61,29 | — | 61,24 | — | 61,25 |
+
+No modo F3 com os dois botões, as médias foram 60,90 FPS para 36 px e 61,24 FPS para 240 px. A dispersão entre medições curtas reflete também a precisão do relógio e o escalonamento do sistema. O maior custo do perfil radial ocorre quando um raio grande se combina com muitos centros interpolados no mesmo frame.
+
+O ensaio prolongado alternou clique rápido, repulsão estática, repulsão em movimento, gesto combinado e arraste direcional, percorrendo os três modos e raios. Foram **18.627 frames em 301,027 s**, com média de **61,88 FPS**. O pico de velocidade perturbada foi de **2,000000 m/s simulado** e o pico do campo total foi de **2,557592 m/s simulado**. A concentração ficou entre **0 e 0,998383**. Em cada frame, o ensaio conferiu finitude, dimensões da grade, limite de perturbação e passo adaptativo.
+
+Para repetir os testes e o ensaio com NumPy e Pygame instalados, execute na raiz
+
+```sh
+python -m unittest discover -s tests -v
+python -m tests.ensaio_radial
+```

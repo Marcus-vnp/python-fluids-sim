@@ -45,3 +45,10 @@ VELOCIDADE_MINIMA = 0.02   # m/s simulado
 COR_VETOR = (111, 224, 247)
 COR_CONTORNO_VETOR = (13, 49, 63)
 FUNDO_VETORES = (8, 16, 22)
+
+# Repulsão pelo botão direito. Os coeficientes referem-se ao eixo físico mais longo.
+INTENSIDADE_REPULSAO = 10.0     # m / (s simulado)²
+IMPULSO_RADIAL_INICIAL = 1.4    # m / s simulado
+FATOR_SIGMA_RADIAL = 1 / 3      # sigma em relação ao raio do círculo na tela
+MAX_IMPULSOS_RADIAIS = 8        # por frame
+COR_INTERACAO_RADIAL = (75, 229, 245)

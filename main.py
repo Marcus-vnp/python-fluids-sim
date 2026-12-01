@@ -4,7 +4,7 @@ import pygame as pg
 from calcs import campo_horizontal, campo_rotacao, criar_grade
 from default import DIFUSAO, ESCALA_TEMPO, FPS, INTERVALO_REAL_MAXIMO, Nx, Ny, RESOLUCAO
 from default import DENSIDADES, DENSIDADE_INICIAL, FUNDO_VETORES, MODO_INICIAL
-from interacao import Arraste, aceleracao_trajetoria, integrar_perturbacao
+from interacao import Arraste, Repulsao, aceleracao_trajetoria, integrar_perturbacao
 from render import desenhar_corante, desenhar_interacao, desenhar_vetores
 from simulacao import avancar_intervalo
 
@@ -24,6 +24,7 @@ def main():
     u_perturbado, v_perturbado = np.zeros_like(X), np.zeros_like(Y)
     ax, ay = np.zeros_like(X), np.zeros_like(Y)
     arraste = Arraste()
+    repulsao = Repulsao()
     pausado = False
     com_foco = True
     modo = MODO_INICIAL
@@ -39,6 +40,7 @@ def main():
                 return
             if evento.type in (pg.WINDOWLEAVE, pg.WINDOWFOCUSLOST):
                 arraste.cancelar()
+                repulsao.cancelar()
                 arraste.cursor = None
                 if evento.type == pg.WINDOWFOCUSLOST:
                     com_foco = False
@@ -52,6 +54,7 @@ def main():
                 elif evento.key == pg.K_SPACE:
                     pausado = not pausado
                     arraste.cancelar()
+                    repulsao.cancelar()
                 elif evento.key in (pg.K_r, pg.K_1, pg.K_2):
                     if evento.key == pg.K_r:
                         c = inicial.copy()
@@ -64,12 +67,19 @@ def main():
                     u_perturbado.fill(0)
                     v_perturbado.fill(0)
                     arraste.cancelar()
+                    repulsao.cancelar()
             elif evento.type == pg.MOUSEWHEEL and com_foco:
                 arraste.ajustar_raio(evento.y)
             elif evento.type == pg.MOUSEBUTTONDOWN and evento.button == 1 and com_foco and not pausado:
                 arraste.pressionar(evento.pos)
+            elif evento.type == pg.MOUSEBUTTONDOWN and evento.button == 3 and com_foco and not pausado:
+                arraste.apontar(evento.pos)
+                repulsao.pressionar(arraste.cursor, arraste.raio)
+            elif evento.type == pg.MOUSEBUTTONUP and evento.button == 3:
+                repulsao.soltar()
             elif evento.type == pg.MOUSEMOTION and com_foco:
                 arraste.mover(evento.pos, evento.buttons[0] and not pausado)
+                repulsao.mover(arraste.cursor, evento.buttons[2] and not pausado)
             elif evento.type == pg.MOUSEBUTTONUP and evento.button == 1:
                 if com_foco and not pausado:
                     arraste.mover(evento.pos, True)
@@ -80,7 +90,11 @@ def main():
         if avancando:
             intervalo = min(dt_real, INTERVALO_REAL_MAXIMO) * ESCALA_TEMPO
             forca = aceleracao_trajetoria(arraste.segmentos, arraste.raio, dt_real, X, Y, ax, ay)
+            repulsao.contribuir(u_perturbado, v_perturbado, ax, ay, X, Y,
+                               arraste.raio, dt_real, forca != (0.0, 0.0))
             integrar_perturbacao(u_perturbado, v_perturbado, ax, ay, intervalo)
+        else:
+            repulsao.limpar_frame()
         u_total = u_base + u_perturbado
         v_total = v_base + v_perturbado
         if avancando:
@@ -96,12 +110,17 @@ def main():
             desenhar_vetores(tela, u_total, v_total, passo, sobre_corante=modo == "Combinado")
         if arraste.anterior is None:
             forca = (0.0, 0.0)
-        desenhar_interacao(tela, arraste.cursor, arraste.raio, forca)
+        radial_ativo = repulsao.centro is not None
+        direcional_ativo = arraste.anterior is not None
+        desenhar_interacao(tela, arraste.cursor, arraste.raio, forca, radial_ativo)
+        interacoes = (("Inativo", "Direcional"), ("Repulsivo", "Combinado"))
+        nome_interacao = interacoes[radial_ativo][direcional_ativo]
         estado = "PAUSADO" if pausado else "rodando"
         texto = f"Campo: {campo_atual} | dt: {dt:.4f} | {estado} | Raio: {arraste.raio} px"
         texto += f" | Modo: {modo}"
         if modo != "Corante":
             texto += f" | Densidade: {nome_densidade}"
+        texto += f" | Interação: {nome_interacao}"
         tela.blit(fonte.render(texto, True, (230, 230, 230), FUNDO_VETORES), (10, 10))
         pg.display.flip()
 

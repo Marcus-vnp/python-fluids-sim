@@ -39,9 +39,9 @@ def executar_frames(lotes, tempos=None):
         corantes.append(c.copy())
         desenhar(tela, grade, c)
 
-    def observar_indicador(tela, cursor, raio, forca):
-        indicadores.append((cursor, raio, forca))
-        indicador(tela, cursor, raio, forca)
+    def observar_indicador(tela, cursor, raio, forca, radial=False):
+        indicadores.append((cursor, raio, forca, radial))
+        indicador(tela, cursor, raio, forca, radial)
 
     with (
         patch.object(pg.time, "Clock") as relogio,
