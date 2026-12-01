@@ -297,3 +297,28 @@ As capturas mostram a saída real do renderizador com o campo rotacional. À esq
 | Repulsão em movimento | As setas em F2 responderam ao gesto ao longo da trajetória. O pico no último frame pressionado foi 0,602 m/s. |
 | Soltura | No ensaio estático de 144 px, o pico caiu de 1,759 para 0,928 m/s em cerca de 0,53 s reais. A mancha continuou deformada em relação ao controle. |
 | Dois botões | Em F3, o HUD exibiu “Combinado” e os vetores desviaram junto com a mancha. O pico no último frame pressionado foi 1,049 m/s. |
+
+### Testes e desempenho da repulsão
+
+A base `fb7c7ab` passou nos 23 testes anteriores. A branch com repulsão passou em 34 testes. Os novos casos verificam o perfil, a trajetória, a superposição, o clique dentro de um frame, a interrupção e o amortecimento. A repulsão estática durante 1 s real produz o mesmo campo final a 25, 50 e 100 FPS, dentro da tolerância de $10^{-12}$, com diferenças de discretização na concentração. O quadro do clique também foi reproduzido a partir da concentração anterior e do campo total observado, usando apenas o solver original.
+
+As médias abaixo foram medidas em Fedora 44, Ryzen 7 5700U, Python 3.14.10, NumPy 2.5.5 e pygame-ce 2.5.8, com o driver SDL `dummy`, janela de 1280 × 720 e densidade média nos modos vetoriais. Cada combinação usou o relógio real do Pygame com alvo de 60 FPS, 25 quadros de aquecimento e 120 quadros medidos. Antes e depois usaram o mesmo roteiro para repouso e arraste direcional. Os resultados incluem o limitador de FPS e medem o loop sem compositor gráfico.
+
+| Interação, raio de 144 px | F1 antes | F1 depois | F2 antes | F2 depois | F3 antes | F3 depois |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Inativa | 61,10 | 61,12 | 61,35 | 61,14 | 61,19 | 61,27 |
+| Direcional | 61,31 | 61,41 | 60,91 | 61,37 | 61,25 | 61,23 |
+| Repulsiva, cursor parado | — | 61,24 | — | 61,33 | — | 61,31 |
+| Repulsiva em movimento | — | 61,29 | — | 60,89 | — | 61,36 |
+| Dois botões em movimento | — | 61,29 | — | 61,24 | — | 61,25 |
+
+No modo F3 com os dois botões, as médias foram 60,90 FPS para 36 px e 61,24 FPS para 240 px. A dispersão entre medições curtas reflete também a precisão do relógio e o escalonamento do sistema. O maior custo do perfil radial ocorre quando um raio grande se combina com muitos centros interpolados no mesmo frame.
+
+O ensaio prolongado alternou clique rápido, repulsão estática, repulsão em movimento, gesto combinado e arraste direcional, percorrendo os três modos e raios. Foram **18.627 frames em 301,027 s**, com média de **61,88 FPS**. O pico de velocidade perturbada foi de **2,000000 m/s simulado** e o pico do campo total foi de **2,557592 m/s simulado**. A concentração ficou entre **0 e 0,998383**. Em cada frame, o ensaio conferiu finitude, dimensões da grade, limite de perturbação e passo adaptativo.
+
+Para repetir os testes e o ensaio com NumPy e Pygame instalados, execute na raiz
+
+```sh
+python -m unittest discover -s tests -v
+python -m tests.ensaio_radial
+```
