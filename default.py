@@ -3,6 +3,7 @@
 HORIZONTAL = 1280
 VERTICAL   = 720
 RESOLUCAO  = (HORIZONTAL, VERTICAL)
+LARGURA_MENU = 280  # painel lateral de opções (lado direito)
 FPS = 60
 
 
