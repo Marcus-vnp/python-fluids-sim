@@ -52,3 +52,11 @@ IMPULSO_RADIAL_INICIAL = 1.4    # m / s simulado
 FATOR_SIGMA_RADIAL = 1 / 3      # sigma em relação ao raio do círculo na tela
 MAX_IMPULSOS_RADIAIS = 8        # por frame
 COR_INTERACAO_RADIAL = (75, 229, 245)
+
+# Pontos de pressão (modo P). A pressão é um campo escalar que empurra o
+# fluido para fora via gradiente e decai exponencialmente com o tempo.
+MAGNITUDE_PRESSAO = 0.8     # adicionado ao campo a cada clique
+TAXA_PRESSAO = 3.0          # magnitude/s enquanto o botão fica pressionado
+PRESSAO_MAXIMA = 4.0        # teto do campo escalar
+FORCA_PRESSAO = 25.0        # m / (s simulado)² por unidade de gradiente
+DECAIMENTO_PRESSAO = 2.5    # 1 / s simulado

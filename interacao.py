@@ -8,9 +8,10 @@ from calcs import pixel_para_fisico
 from default import (
     ACELERACAO_MAXIMA, AMORTECIMENTO, Dx, Dy, GANHO_MOUSE, HORIZONTAL,
     INTERVALO_REAL_MAXIMO, MAX_AMOSTRAS, MAX_SEGMENTOS, PASSO_RAIO, PERTURBACAO_MAXIMA,
-    FATOR_SIGMA_RADIAL, IMPULSO_RADIAL_INICIAL, INTENSIDADE_REPULSAO, MAX_IMPULSOS_RADIAIS,
-    RAIO_INICIAL, RAIO_MAXIMO, RAIO_MINIMO, TAMANHO_CELULA_X,
-    TAMANHO_CELULA_Y, VERTICAL,
+    DECAIMENTO_PRESSAO, FATOR_SIGMA_RADIAL, IMPULSO_RADIAL_INICIAL,
+    INTENSIDADE_REPULSAO, MAX_IMPULSOS_RADIAIS,
+    PRESSAO_MAXIMA, RAIO_INICIAL, RAIO_MAXIMO, RAIO_MINIMO, TAMANHO_CELULA_X,
+    FORCA_PRESSAO, TAMANHO_CELULA_Y, VERTICAL,
 )
 
 
@@ -198,3 +199,25 @@ class Repulsao:
     def limpar_frame(self):
         self.segmentos.clear()
         self.impulsos.clear()
+
+
+def adicionar_pressao(p, X, Y, centro, raio, magnitude):
+    """Soma um disco gaussiano de pressão, limitado ao teto do campo."""
+    janela, rx, ry = _janela_gaussiana(centro, raio)
+    q2 = ((X[janela] - centro[0]) / rx)**2 + ((Y[janela] - centro[1]) / ry)**2
+    # Mesmo formato da gaussiana do arraste: pico no centro, zero na borda.
+    p[janela] += magnitude * np.exp(-4.5 * q2)
+    np.minimum(p, PRESSAO_MAXIMA, out=p)
+
+
+def forca_pressao(p, ax, ay):
+    """Soma -grad(p) em ax, ay: região de alta pressão empurra para fora."""
+    dpx = (np.roll(p, -1, axis=0) - np.roll(p, 1, axis=0)) / (2 * Dx)
+    dpy = (np.roll(p, -1, axis=1) - np.roll(p, 1, axis=1)) / (2 * Dy)
+    ax += -FORCA_PRESSAO * dpx
+    ay += -FORCA_PRESSAO * dpy
+
+
+def relaxar_pressao(p, dt):
+    """Decaimento exponencial do campo de pressão."""
+    p *= exp(-DECAIMENTO_PRESSAO * dt)

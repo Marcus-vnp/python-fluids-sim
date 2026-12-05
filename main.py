@@ -1,12 +1,21 @@
 import numpy as np
 import pygame as pg
 
-from calcs import campo_horizontal, campo_rotacao, criar_grade
+from calcs import campo_horizontal, campo_rotacao, criar_grade, pixel_para_fisico
 from default import DIFUSAO, ESCALA_TEMPO, FPS, INTERVALO_REAL_MAXIMO, Nx, Ny, RESOLUCAO
 from default import DENSIDADES, DENSIDADE_INICIAL, FUNDO_VETORES, MODO_INICIAL
-from interacao import Arraste, Repulsao, aceleracao_trajetoria, integrar_perturbacao
+from default import MAGNITUDE_PRESSAO, TAXA_PRESSAO
+from interacao import (
+    Arraste, Repulsao, aceleracao_trajetoria, integrar_perturbacao,
+    adicionar_pressao, forca_pressao, relaxar_pressao,
+)
 from render import desenhar_corante, desenhar_interacao, desenhar_vetores
 from simulacao import avancar_intervalo
+
+# Modos do mouse: esquerdo expulsa/direito atrai (O), força direcional (D)
+# ou pontos de pressão no clique (P).
+NOMES_MODO_MOUSE = {"pontos": "Pontos (O)", "direcional": "Direcional (D)",
+                    "pressao": "Pressão (P)"}
 
 
 def main():
@@ -23,6 +32,7 @@ def main():
     c = inicial.copy()
     u_perturbado, v_perturbado = np.zeros_like(X), np.zeros_like(Y)
     ax, ay = np.zeros_like(X), np.zeros_like(Y)
+    p = np.zeros_like(X)  # campo escalar de pressão
     arraste = Arraste()
     repulsao = Repulsao()
     pausado = False
@@ -30,9 +40,8 @@ def main():
     modo = MODO_INICIAL
     densidade = DENSIDADE_INICIAL
     modos = {pg.K_F1: "Corante", pg.K_F2: "Vetores", pg.K_F3: "Combinado"}
-    # True = botão esquerdo aplica força direcional (como antes);
-    # False = botão esquerdo expulsa e direito atrai.
-    modo_direcional = False
+    teclas_modo_mouse = {pg.K_o: "pontos", pg.K_d: "direcional", pg.K_p: "pressao"}
+    modo_mouse = "pontos"
     dt = 0.0
 
     while True:
@@ -58,9 +67,8 @@ def main():
                     pausado = not pausado
                     arraste.cancelar()
                     repulsao.cancelar()
-                elif evento.key == pg.K_d:
-                    # alterna entre força direcional e pontos de expulsão/atração
-                    modo_direcional = not modo_direcional
+                elif evento.key in teclas_modo_mouse:
+                    modo_mouse = teclas_modo_mouse[evento.key]
                     arraste.cancelar()
                     repulsao.cancelar()
                 elif evento.key in (pg.K_r, pg.K_1, pg.K_2):
@@ -74,16 +82,20 @@ def main():
                         u_base, v_base = campo_rotacao(X, Y)
                     u_perturbado.fill(0)
                     v_perturbado.fill(0)
+                    p.fill(0)
                     arraste.cancelar()
                     repulsao.cancelar()
             elif evento.type == pg.MOUSEWHEEL and com_foco:
                 arraste.ajustar_raio(evento.y)
             elif evento.type == pg.MOUSEBUTTONDOWN and evento.button == 1 and com_foco and not pausado:
-                if modo_direcional:
-                    # força direcional no arraste (comportamento original)
+                if modo_mouse == "direcional":
                     arraste.pressionar(evento.pos)
+                elif modo_mouse == "pressao":
+                    arraste.apontar(evento.pos)
+                    if arraste.cursor is not None:
+                        adicionar_pressao(p, X, Y, pixel_para_fisico(*arraste.cursor),
+                                          arraste.raio, MAGNITUDE_PRESSAO)
                 else:
-                    # ponto de expulsão (empurra para fora)
                     arraste.apontar(evento.pos)
                     repulsao.pressionar(arraste.cursor, arraste.raio, +1.0)
             elif evento.type == pg.MOUSEBUTTONDOWN and evento.button == 3 and com_foco and not pausado:
@@ -94,14 +106,19 @@ def main():
                 repulsao.soltar()
             elif evento.type == pg.MOUSEMOTION and com_foco:
                 arraste.apontar(evento.pos)
-                if modo_direcional:
+                if modo_mouse == "direcional":
                     arraste.mover(evento.pos, evento.buttons[0] and not pausado)
+                    repulsao.mover(arraste.cursor, evento.buttons[2] and not pausado)
+                elif modo_mouse == "pressao":
+                    if evento.buttons[0] and not pausado and arraste.cursor is not None:
+                        adicionar_pressao(p, X, Y, pixel_para_fisico(*arraste.cursor),
+                                          arraste.raio, TAXA_PRESSAO * dt_real)
                     repulsao.mover(arraste.cursor, evento.buttons[2] and not pausado)
                 else:
                     pressionado = (evento.buttons[0] or evento.buttons[2]) and not pausado
                     repulsao.mover(arraste.cursor, pressionado)
             elif evento.type == pg.MOUSEBUTTONUP and evento.button == 1:
-                if modo_direcional and com_foco and not pausado:
+                if modo_mouse == "direcional" and com_foco and not pausado:
                     arraste.mover(evento.pos, True)
                 arraste.soltar()
 
@@ -112,7 +129,10 @@ def main():
             forca = aceleracao_trajetoria(arraste.segmentos, arraste.raio, dt_real, X, Y, ax, ay)
             repulsao.contribuir(u_perturbado, v_perturbado, ax, ay, X, Y,
                                arraste.raio, dt_real, forca != (0.0, 0.0))
+            if modo_mouse == "pressao":
+                forca_pressao(p, ax, ay)
             integrar_perturbacao(u_perturbado, v_perturbado, ax, ay, intervalo)
+            relaxar_pressao(p, intervalo)
         else:
             repulsao.limpar_frame()
         u_total = u_base + u_perturbado
@@ -133,21 +153,23 @@ def main():
         radial_ativo = repulsao.centro is not None
         direcional_ativo = arraste.anterior is not None
         desenhar_interacao(tela, arraste.cursor, arraste.raio, forca, radial_ativo)
-        if modo_direcional:
+        if modo_mouse == "direcional":
             interacoes = (("Inativo", "Direcional"), ("Atração (dir)", "Combinado"))
             nome_interacao = interacoes[radial_ativo][direcional_ativo]
+        elif modo_mouse == "pressao":
+            nome_interacao = ("Pressão (esq)" if pg.mouse.get_pressed()[0] and not pausado
+                              else "Inativo")
         elif radial_ativo:
             nome_interacao = ("Expulsão (esq)" if repulsao.sinal_campo > 0
                               else "Atração (dir)")
         else:
             nome_interacao = "Inativo"
-        nome_modo_mouse = "Direcional (D)" if modo_direcional else "Pontos (D)"
         estado = "PAUSADO" if pausado else "rodando"
         texto = f"Campo: {campo_atual} | dt: {dt:.4f} | {estado} | Raio: {arraste.raio} px"
         texto += f" | Modo: {modo}"
         if modo != "Corante":
             texto += f" | Densidade: {nome_densidade}"
-        texto += f" | Mouse: {nome_modo_mouse} | Interação: {nome_interacao}"
+        texto += f" | Mouse: {NOMES_MODO_MOUSE[modo_mouse]} | Interação: {nome_interacao}"
         tela.blit(fonte.render(texto, True, (230, 230, 230), FUNDO_VETORES), (10, 10))
         pg.display.flip()
 
