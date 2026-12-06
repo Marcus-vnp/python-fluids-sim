@@ -8,9 +8,10 @@ from calcs import pixel_para_fisico
 from default import (
     ACELERACAO_MAXIMA, AMORTECIMENTO, Dx, Dy, GANHO_MOUSE, HORIZONTAL,
     INTERVALO_REAL_MAXIMO, MAX_AMOSTRAS, MAX_SEGMENTOS, PASSO_RAIO, PERTURBACAO_MAXIMA,
-    FATOR_SIGMA_RADIAL, IMPULSO_RADIAL_INICIAL, INTENSIDADE_REPULSAO, MAX_IMPULSOS_RADIAIS,
-    RAIO_INICIAL, RAIO_MAXIMO, RAIO_MINIMO, TAMANHO_CELULA_X,
-    TAMANHO_CELULA_Y, VERTICAL,
+    DECAIMENTO_PRESSAO, FATOR_SIGMA_RADIAL, IMPULSO_RADIAL_INICIAL,
+    INTENSIDADE_REPULSAO, MAX_IMPULSOS_RADIAIS,
+    PRESSAO_MAXIMA, RAIO_INICIAL, RAIO_MAXIMO, RAIO_MINIMO, TAMANHO_CELULA_X,
+    FORCA_PRESSAO, TAMANHO_CELULA_Y, VERTICAL,
 )
 
 
@@ -143,16 +144,22 @@ def somar_repulsao(ax, ay, X, Y, centro, raio, intensidade):
 
 
 class Repulsao:
+    """Ponto radial de interação: sinal +1 expulsa, sinal -1 atrai."""
+
     def __init__(self):
         self.centro = None
         self.segmentos = []
         self.impulsos = []
+        # +1 = ponto de expulsão (botão esquerdo); -1 = ponto de atração
+        # (botão direito). Definido em cada pressionar.
+        self.sinal_campo = 1.0
 
-    def pressionar(self, pos, raio):
+    def pressionar(self, pos, raio, sinal=1.0):
+        self.sinal_campo = 1.0 if sinal >= 0 else -1.0
         if self.centro is None and pos is not None:
             self.centro = pos
             if len(self.impulsos) < MAX_IMPULSOS_RADIAIS:
-                self.impulsos.append((pos, raio))
+                self.impulsos.append((pos, raio, self.sinal_campo))
 
     def mover(self, pos, pressionado):
         if pos is None or not pressionado:
@@ -173,14 +180,14 @@ class Repulsao:
     def contribuir(self, u, v, ax, ay, X, Y, raio, dt_real, direcional):
         """Aplica os saltos de velocidade e soma a aceleração do frame."""
         if 0 < dt_real <= INTERVALO_REAL_MAXIMO:
-            for pos, alcance in self.impulsos:
+            for pos, alcance, sinal in self.impulsos:
                 somar_repulsao(u, v, X, Y, pixel_para_fisico(*pos), alcance,
-                              IMPULSO_RADIAL_INICIAL)
+                              sinal * IMPULSO_RADIAL_INICIAL)
             if self.centro is not None:
                 pontos = [self.centro]
                 if self.segmentos:
                     pontos, _, _ = _amostrar_trajetoria(self.segmentos, raio)
-                intensidade = INTENSIDADE_REPULSAO / len(pontos)
+                intensidade = self.sinal_campo * INTENSIDADE_REPULSAO / len(pontos)
                 for pos in pontos:
                     somar_repulsao(ax, ay, X, Y, pixel_para_fisico(*pos), raio, intensidade)
                 if direcional:
@@ -192,3 +199,25 @@ class Repulsao:
     def limpar_frame(self):
         self.segmentos.clear()
         self.impulsos.clear()
+
+
+def adicionar_pressao(p, X, Y, centro, raio, magnitude):
+    """Soma um disco gaussiano de pressão, limitado ao teto do campo."""
+    janela, rx, ry = _janela_gaussiana(centro, raio)
+    q2 = ((X[janela] - centro[0]) / rx)**2 + ((Y[janela] - centro[1]) / ry)**2
+    # Mesmo formato da gaussiana do arraste: pico no centro, zero na borda.
+    p[janela] += magnitude * np.exp(-4.5 * q2)
+    np.minimum(p, PRESSAO_MAXIMA, out=p)
+
+
+def forca_pressao(p, ax, ay):
+    """Soma -grad(p) em ax, ay: região de alta pressão empurra para fora."""
+    dpx = (np.roll(p, -1, axis=0) - np.roll(p, 1, axis=0)) / (2 * Dx)
+    dpy = (np.roll(p, -1, axis=1) - np.roll(p, 1, axis=1)) / (2 * Dy)
+    ax += -FORCA_PRESSAO * dpx
+    ay += -FORCA_PRESSAO * dpy
+
+
+def relaxar_pressao(p, dt):
+    """Decaimento exponencial do campo de pressão."""
+    p *= exp(-DECAIMENTO_PRESSAO * dt)
