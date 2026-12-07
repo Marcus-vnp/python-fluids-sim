@@ -9,24 +9,28 @@ import main
 from calcs import campo_horizontal, campo_rotacao, criar_grade, pixel_para_fisico
 from default import (
     ACELERACAO_MAXIMA, AMORTECIMENTO, DIFUSAO, Dx, Dy, ESCALA_TEMPO,
-    IMPULSO_RADIAL_INICIAL, INTENSIDADE_REPULSAO,
+    IMPULSO_RADIAL_INICIAL, INTENSIDADE_REPULSAO, LARGURA_SIM,
     MAX_IMPULSOS_RADIAIS, PERTURBACAO_MAXIMA, RAIO_INICIAL, RAIO_MINIMO,
 )
 from interacao import Repulsao, integrar_perturbacao, somar_repulsao
 from simulacao import avancar_intervalo
-from test_controles import clicar, executar_frames, tecla
+from test_controles import clicar, executar_frames as observar_frames, controle
 
 
 CENTRO = (640, 360)
 
 
-def direito(pos=CENTRO, pressionado=True):
+def radial(pos=CENTRO, pressionado=True, botao=1):
     tipo = pg.MOUSEBUTTONDOWN if pressionado else pg.MOUSEBUTTONUP
-    return pg.event.Event(tipo, button=3, pos=pos)
+    return pg.event.Event(tipo, button=botao, pos=pos)
 
 
-def mover_radial(pos, esquerdo=False, pressionado=True):
-    return pg.event.Event(pg.MOUSEMOTION, pos=pos, buttons=(esquerdo, 0, pressionado))
+def mover_radial(pos, esquerdo=True, direito=False):
+    return pg.event.Event(pg.MOUSEMOTION, pos=pos, buttons=(esquerdo, 0, direito))
+
+
+def executar_frames(lotes, tempos=None):
+    return observar_frames(lotes, tempos, modo_mouse="pontos")
 
 
 class ModeloRadial(unittest.TestCase):
@@ -34,7 +38,7 @@ class ModeloRadial(unittest.TestCase):
         # Grade analítica na linha central, com amostras até depois do corte.
         x = np.broadcast_to(np.arange(13)[:, None] * Dx, (13, 13))
         y = np.broadcast_to(np.arange(13) * Dy, (13, 13))
-        raio = 6 * 1279 * Dx
+        raio = 6 * (LARGURA_SIM - 1) * Dx
         ax, ay = np.zeros_like(y), np.zeros_like(y)
         somar_repulsao(ax, ay, x, y, (6*Dx, 6*Dy), raio, INTENSIDADE_REPULSAO)
         linha = ax[:, 6]
@@ -56,18 +60,18 @@ class ModeloRadial(unittest.TestCase):
         self.assertLess(ay[2, -3], 0)
         dx, dy = X-centro[0], Y-centro[1]
         np.testing.assert_allclose(ax*dy, ay*dx, atol=1e-14)
-        dist = np.hypot(dx*1279, dy*719)
+        dist = np.hypot(dx*(LARGURA_SIM - 1), dy*719)
         self.assertFalse(np.any(ax[dist >= RAIO_INICIAL]))
         self.assertFalse(np.any(ay[dist >= RAIO_INICIAL]))
 
     def test_trajetoria_longa_cobre_o_caminho(self):
         r = Repulsao()
         r.pressionar((150, 360), RAIO_MINIMO)
-        r.mover((1130, 360), True)
+        r.mover((880, 360), True)
         X, Y = criar_grade()
         u, v, ax, ay = (np.zeros_like(X) for _ in range(4))
         r.contribuir(u, v, ax, ay, X, Y, RAIO_MINIMO, 1/60, False)
-        self.assertTrue(np.all(ay[17:110, 37] > 0))
+        self.assertTrue(np.all(ay[21:108, 37] > 0))
         self.assertFalse(ay[0].any() or ay[-1].any())
         self.assertGreater(ay[64, 37], 0)
 
@@ -92,7 +96,7 @@ class ModeloRadial(unittest.TestCase):
 class ControlesRadiais(unittest.TestCase):
     def test_clique_no_mesmo_frame_e_residual_sem_novo_impulso(self):
         campos, corante, indicadores = executar_frames([
-            [], [direito(), direito(pressionado=False)], [], [],
+            [], [radial(), radial(pressionado=False)], [], [],
         ])
         base = campos[0]
         pico = np.hypot(*(campos[1]-base)).max()
@@ -112,7 +116,7 @@ class ControlesRadiais(unittest.TestCase):
         resultado = []
         for fps, tempo in ((25, 40), (50, 20), (100, 10)):
             campos, corante, indicadores = executar_frames(
-                [[direito()], *([[]] * (fps-1))], [tempo]*fps,
+                [[radial()], *([[]] * (fps-1))], [tempo]*fps,
             )
             base = campo_rotacao(*criar_grade())
             X, Y = criar_grade()
@@ -133,10 +137,10 @@ class ControlesRadiais(unittest.TestCase):
         base = campo_rotacao(*criar_grade())
         lotes = [
             [[clicar(CENTRO)], [mover_radial(fim, True, False)]],
-            [[direito()], [mover_radial(fim)]],
-            [[clicar(CENTRO), direito()], [mover_radial(fim, True)]],
+            [[radial(botao=3)], [mover_radial(fim, False, True)]],
+            [[clicar(CENTRO), radial(botao=3)], [mover_radial(fim, True, True)]],
         ]
-        campos = [executar_frames(lote)[0][-1] for lote in lotes]
+        campos = [observar_frames(lote)[0][-1] for lote in lotes]
         np.testing.assert_allclose(campos[2]-base, campos[0]+campos[1]-2*np.array(base),
                                    atol=1e-14)
 
@@ -145,34 +149,37 @@ class ControlesRadiais(unittest.TestCase):
             (pg.event.Event(pg.WINDOWFOCUSLOST), pg.event.Event(pg.WINDOWFOCUSGAINED)),
             (pg.event.Event(pg.WINDOWLEAVE), None),
             (mover_radial((-1, 2)), None),
-            (tecla(pg.K_SPACE), tecla(pg.K_SPACE)),
-            (tecla(pg.K_r), None),
-            (tecla(pg.K_1), None),
+            (controle("pausa"), controle("pausa")),
+            (controle("reset"), None),
+            (controle("campo:horizontal"), None),
         ):
             with self.subTest(tipo=cancelar.type, tecla=getattr(cancelar, "key", None)):
                 lotes = [
-                    [direito()], [cancelar], [recuperar] if recuperar else [],
-                    [mover_radial((940, 580))], [direito((940, 580))],
+                    [radial()], [cancelar], [recuperar] if recuperar else [],
+                    [mover_radial((940, 580))], [radial((940, 580))],
                 ]
                 campos, _, indicadores = executar_frames(lotes)
                 self.assertEqual([i[3] for i in indicadores], [True, False, False, False, True])
-                if cancelar.type == pg.KEYDOWN and cancelar.key in (pg.K_r, pg.K_1):
-                    base = campo_horizontal() if cancelar.key == pg.K_1 else campo_rotacao(*criar_grade())
+                if cancelar.type == pg.MOUSEBUTTONDOWN and cancelar.pos in (
+                    controle("reset").pos, controle("campo:horizontal").pos
+                ):
+                    base = (campo_horizontal() if cancelar.pos == controle("campo:horizontal").pos
+                            else campo_rotacao(*criar_grade()))
                     np.testing.assert_array_equal(campos[-2], base)
 
     def test_tempos_invalidos_e_excessivos_descartam_impulsos(self):
         campos, _, _ = executar_frames([
-            [direito(), direito(pressionado=False)], [direito(), direito(pressionado=False)],
-            [direito(), direito(pressionado=False)], [direito(), direito(pressionado=False)], [],
+            [radial(), radial(pressionado=False)], [radial(), radial(pressionado=False)],
+            [radial(), radial(pressionado=False)], [radial(), radial(pressionado=False)], [],
         ], [0, float("nan"), float("inf"), 150, 16])
         for campo in campos:
             np.testing.assert_array_equal(campo, campo_rotacao(*criar_grade()))
 
     def test_raio_modos_densidade_e_campo_desenhado(self):
         wheel = pg.event.Event(pg.MOUSEWHEEL, y=-100)
-        lotes = [[wheel, tecla(pg.K_F2), direito()], [tecla(pg.K_g)],
-                 [tecla(pg.K_g), tecla(pg.K_F3), mover_radial((690, 310))],
-                 [tecla(pg.K_F1), direito(pressionado=False)]]
+        lotes = [[wheel, controle("exibicao:Vetores"), radial()], [controle("densidade:2")],
+                 [controle("densidade:0"), controle("exibicao:Combinado"), mover_radial((690, 310))],
+                 [controle("exibicao:Corante"), radial(pressionado=False)]]
         with patch.object(main, "desenhar_vetores", wraps=main.desenhar_vetores) as vetores:
             campos, corante, indicadores = executar_frames(lotes)
         self.assertEqual([chamada.args[3] for chamada in vetores.call_args_list], [4, 2, 8])
@@ -183,12 +190,12 @@ class ControlesRadiais(unittest.TestCase):
         delta = campos[0] - campo_rotacao(*criar_grade())
         X, Y = criar_grade()
         x, y = pixel_para_fisico(*CENTRO)
-        fora = np.hypot((X-x)*1279, (Y-y)*719) >= RAIO_MINIMO
+        fora = np.hypot((X-x)*(LARGURA_SIM - 1), (Y-y)*719) >= RAIO_MINIMO
         self.assertFalse(delta[:, fora].any())
         self.assertLessEqual(np.hypot(*delta).max(), PERTURBACAO_MAXIMA)
 
     def test_pressao_prolongada_se_aproxima_de_velocidade_limitada(self):
-        quadros = [[direito()]] + [[] for _ in range(145)]
+        quadros = [[radial()]] + [[] for _ in range(145)]
         campos, corante, _ = executar_frames(quadros, [40]*len(quadros))
         base = campo_rotacao(*criar_grade())
         pico = max(np.hypot(*(campo-base)).max() for campo in campos)

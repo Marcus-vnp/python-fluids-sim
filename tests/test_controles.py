@@ -9,6 +9,8 @@ import pygame as pg
 
 import main
 from calcs import campo_horizontal, campo_rotacao, criar_grade
+from menu import Menu
+from parametros import Parametros
 from default import AMORTECIMENTO, ESCALA_TEMPO, PASSO_RAIO, RAIO_INICIAL
 
 
@@ -20,12 +22,21 @@ def mover(pos, esquerdo=1):
     return pg.event.Event(pg.MOUSEMOTION, pos=pos, buttons=(esquerdo, 0, 0))
 
 
-def tecla(chave):
-    return pg.event.Event(pg.KEYDOWN, key=chave)
+def controle(acao):
+    menu = Menu(Parametros(), None, None)
+    for botao in menu.botoes:
+        if botao.acao == acao:
+            return clicar(botao.rect.center)
+    for seletor in menu.seletores:
+        for rect, (_, valor) in zip(seletor.rects, seletor.opcoes):
+            if acao == f"{seletor.attr}:{valor}":
+                return clicar(rect.center)
+    raise ValueError(acao)
 
 
-def executar_frames(lotes, tempos=None):
-    """Executa o loop real e observa a física e o indicador de cada frame."""
+def executar_frames(lotes, tempos=None, *, modo_mouse="direcional"):
+    lotes = [[controle(f"modo_mouse:{modo_mouse}"), *lotes[0]], *lotes[1:]]
+
     campos, corantes, indicadores = [], [], []
     avancar = main.avancar_intervalo
     desenhar = main.desenhar_corante
@@ -35,9 +46,9 @@ def executar_frames(lotes, tempos=None):
         campos.append(np.stack((u, v)))
         return avancar(c, u, v, D, intervalo)
 
-    def observar_corante(tela, grade, c):
+    def observar_corante(tela, grade, c, referencia=None):
         corantes.append(c.copy())
-        desenhar(tela, grade, c)
+        desenhar(tela, grade, c, referencia)
 
     def observar_indicador(tela, cursor, raio, forca, radial=False):
         indicadores.append((cursor, raio, forca, radial))
@@ -83,12 +94,12 @@ class ControlesPygame(unittest.TestCase):
         self.assertLess(np.max(campos[2] - campos[0]), np.max(campos[1] - campos[0]))
 
     def test_perda_de_foco_saida_da_janela_e_reentrada(self):
-        perto, longe = (2, 3), (1200, 660)
+        perto, longe = (2, 3), (900, 660)
         campos, _, indicadores = executar_frames([
             [], [clicar(perto), mover((8, 3)), pg.event.Event(pg.WINDOWFOCUSLOST)],
             [clicar(longe), mover(perto)], [pg.event.Event(pg.WINDOWFOCUSGAINED), mover(longe)],
             [clicar(perto), pg.event.Event(pg.WINDOWLEAVE)], [mover(longe)],
-            [clicar(perto), mover((-1, 3)), mover(longe)], [clicar(longe), mover((1210, 660))],
+            [clicar(perto), mover((-1, 3)), mover(longe)], [clicar(longe), mover((910, 660))],
         ])
         for campo in campos[1:-1]:
             np.testing.assert_array_equal(campo, campos[0])
@@ -99,11 +110,11 @@ class ControlesPygame(unittest.TestCase):
     def test_pausa_scroll_reset_e_campos(self):
         pos = (650, 360)
         campos, corantes, indicadores = executar_frames([
-            [], [clicar(pos), mover((685, 360))], [tecla(pg.K_SPACE), mover((900, 450))],
+            [], [clicar(pos), mover((685, 360))], [controle("pausa"), mover((900, 450))],
             [pg.event.Event(pg.MOUSEWHEEL, y=2), clicar(pos), mover((30, 20))],
-            [tecla(pg.K_SPACE), mover((20, 100))],
-            [tecla(pg.K_1)], [clicar(pos), mover((600, 355))],
-            [tecla(pg.K_r)], [clicar(pos), mover((635, 355))], [tecla(pg.K_2)],
+            [controle("pausa"), mover((20, 100))],
+            [controle("campo:horizontal")], [clicar(pos), mover((600, 355))],
+            [controle("reset")], [clicar(pos), mover((635, 355))], [controle("campo:rotacao")],
         ])
         np.testing.assert_array_equal(corantes[1], corantes[2])
         np.testing.assert_array_equal(corantes[2], corantes[3])
@@ -114,7 +125,7 @@ class ControlesPygame(unittest.TestCase):
         for i in (3, 5):
             np.testing.assert_array_equal(campos[i], horizontal)
         np.testing.assert_array_equal(campos[7], campo_rotacao(*criar_grade()))
-        _, referencia, _ = executar_frames([[tecla(pg.K_1)]])
+        _, referencia, _ = executar_frames([[controle("campo:horizontal")]])
         np.testing.assert_array_equal(corantes[7], referencia[0])
 
     def test_frames_atrasados_ou_invalidos_sem_impulso_acumulado(self):
@@ -135,7 +146,7 @@ class ModosDeVisualizacao(unittest.TestCase):
                  [mover((620, 310))], [mover((620, 350))],
                  [pg.event.Event(pg.MOUSEBUTTONUP, button=1, pos=(620, 350))], []]
         referencia = None
-        for modo in (pg.K_F1, pg.K_F2, pg.K_F3):
+        for modo in ("Corante", "Vetores", "Combinado"):
             concentracoes = []
             avancar = main.avancar_intervalo
 
@@ -146,9 +157,9 @@ class ModosDeVisualizacao(unittest.TestCase):
 
             with (patch.object(main, "avancar_intervalo", observar),
                   patch.object(main, "desenhar_vetores", wraps=main.desenhar_vetores) as vetores):
-                campos, visiveis, _ = executar_frames([[tecla(modo)]] + gesto)
-            self.assertEqual(len(visiveis), 0 if modo == pg.K_F2 else len(campos))
-            self.assertEqual(vetores.call_count, 0 if modo == pg.K_F1 else len(campos))
+                campos, visiveis, _ = executar_frames([[controle(f"exibicao:{modo}")]] + gesto)
+            self.assertEqual(len(visiveis), 0 if modo == "Vetores" else len(campos))
+            self.assertEqual(vetores.call_count, 0 if modo == "Corante" else len(campos))
             for desenho, campo in zip(vetores.call_args_list, campos):
                 np.testing.assert_array_equal(desenho.args[1:3], campo)
             if referencia is None:
@@ -158,9 +169,9 @@ class ModosDeVisualizacao(unittest.TestCase):
                 np.testing.assert_array_equal(concentracoes, referencia[1])
 
     def test_alterna_modo_e_densidade_mesmo_em_pausa(self):
-        lotes = [[tecla(pg.K_SPACE), tecla(pg.K_F2)], [tecla(pg.K_g), tecla(pg.K_1)],
-                 [tecla(pg.K_F3), tecla(pg.K_g)], [tecla(pg.K_F1)],
-                 [tecla(pg.K_g), tecla(pg.K_F2), tecla(pg.K_r)], [tecla(pg.K_SPACE)]]
+        lotes = [[controle("pausa"), controle("exibicao:Vetores")], [controle("densidade:2"), controle("campo:horizontal")],
+                 [controle("exibicao:Combinado"), controle("densidade:0")], [controle("exibicao:Corante")],
+                 [controle("densidade:1"), controle("exibicao:Vetores"), controle("reset")], [controle("pausa")]]
         with patch.object(main, "desenhar_vetores", wraps=main.desenhar_vetores) as vetores:
             campos, corantes, _ = executar_frames(lotes)
         self.assertEqual(len(campos), 1)
@@ -173,17 +184,19 @@ class ModosDeVisualizacao(unittest.TestCase):
         for chamada in chamadas[1:]:
             np.testing.assert_array_equal(chamada.args[1:3], campo_horizontal())
 
-    def test_troca_de_modo_durante_arraste_e_decaimento(self):
+    def test_troca_de_modo_preserva_o_gesto_evoluido(self):
         gesto = [[clicar((620, 350))], [mover((680, 350))],
                  [pg.event.Event(pg.MOUSEWHEEL, y=2), mover((680, 290))],
                  [pg.event.Event(pg.MOUSEBUTTONUP, button=1, pos=(680, 290))], []]
         referencia, corante, indicadores = executar_frames(gesto)
-        teclas = [pg.K_F2, pg.K_F3, pg.K_F2, pg.K_F2, pg.K_F1]
-        lotes = [[tecla(modo), *eventos] for modo, eventos in zip(teclas, gesto)]
+        # As trocas cercam o gesto, pois entrar no painel cancela o arraste.
+        lotes = [[controle("exibicao:Combinado"), *gesto[0]], *gesto[1:-1],
+                 [controle("exibicao:Corante"), *gesto[-1]]]
         with patch.object(main, "desenhar_vetores", wraps=main.desenhar_vetores) as vetores:
             campos, visiveis, indicadores_observados = executar_frames(lotes)
         np.testing.assert_array_equal(campos, referencia)
-        np.testing.assert_array_equal(visiveis, [corante[1], corante[-1]])
-        self.assertEqual(indicadores_observados, indicadores)
+        np.testing.assert_array_equal(visiveis, corante)
+        self.assertEqual(indicadores_observados[:-1], indicadores[:-1])
+        self.assertIsNone(indicadores_observados[-1][0])
         for chamada, campo in zip(vetores.call_args_list, referencia):
             np.testing.assert_array_equal(chamada.args[1:3], campo)

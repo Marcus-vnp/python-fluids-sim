@@ -16,7 +16,7 @@ def celula_para_pixel(i, j):
 
 def pixel_para_fisico(x, y):
     """Coordenadas contínuas no domínio fechado, inclusive nos pixels extremos."""
-    x = min(max(x, 0), HORIZONTAL - 1)
+    x = min(max(x, 0), LARGURA_SIM - 1)
     y = min(max(y, 0), VERTICAL - 1)
     return x * Dx / TAMANHO_CELULA_X, (VERTICAL - 1 - y) * Dy / TAMANHO_CELULA_Y
 

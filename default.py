@@ -4,6 +4,7 @@ HORIZONTAL = 1280
 VERTICAL   = 720
 RESOLUCAO  = (HORIZONTAL, VERTICAL)
 LARGURA_MENU = 280  # painel lateral de opções (lado direito)
+LARGURA_SIM = HORIZONTAL - LARGURA_MENU
 FPS = 60
 
 
@@ -13,7 +14,7 @@ ALTURA_FISICA  = 1.0
 Dx = LARGURA_FISICA / (Nx - 1)
 Dy = ALTURA_FISICA  / (Ny - 1)
 
-TAMANHO_CELULA_X = (HORIZONTAL - 1) / (Nx - 1)
+TAMANHO_CELULA_X = (LARGURA_SIM - 1) / (Nx - 1)
 TAMANHO_CELULA_Y = (VERTICAL - 1) / (Ny - 1)
 
 # O domínio físico usa metros. O tempo simulado avança em s por s real.

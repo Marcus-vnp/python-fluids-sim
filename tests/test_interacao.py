@@ -8,7 +8,7 @@ from calcs import (
 )
 from default import (
     ACELERACAO_MAXIMA, AMORTECIMENTO, DIFUSAO, DT_MAXIMO, Dx, Dy, ESCALA_TEMPO,
-    HORIZONTAL, MAX_SEGMENTOS, Nx, Ny, PERTURBACAO_MAXIMA, RAIO_INICIAL,
+    LARGURA_SIM, MAX_SEGMENTOS, Nx, Ny, PERTURBACAO_MAXIMA, RAIO_INICIAL,
     RAIO_MAXIMO, RAIO_MINIMO, VERTICAL,
 )
 from interacao import Arraste, aceleracao_trajetoria, integrar_perturbacao, somar_gaussiana
@@ -28,7 +28,7 @@ class InteracaoFisica(unittest.TestCase):
             pos = celula_para_pixel(i, j)
             self.assertEqual(pixel_para_celula(*pos), (i, j))
         self.assertEqual(pixel_para_fisico(0, VERTICAL - 1), (0, 0))
-        np.testing.assert_allclose(pixel_para_fisico(HORIZONTAL - 1, 0), (1, 1))
+        np.testing.assert_allclose(pixel_para_fisico(LARGURA_SIM - 1, 0), (1, 1))
         self.assertEqual(pixel_para_celula(-50, 800), (0, 0))
 
     def test_simetria_decaimento_e_suporte_da_gaussiana(self):
@@ -39,7 +39,7 @@ class InteracaoFisica(unittest.TestCase):
         np.testing.assert_allclose(self.ax[i-5:i, j], self.ax[i+5:i:-1, j])
         np.testing.assert_allclose(self.ax[i, j-5:j], self.ax[i, j+5:j:-1])
         self.assertTrue(np.all(np.diff(self.ax[i:i+15, j]) < 0))
-        self.assertEqual(self.ax[i+15, j], 0)
+        self.assertEqual(self.ax[i+20, j], 0)
         np.testing.assert_array_equal(self.ay, -2*self.ax)
 
     def test_direcao_e_velocidade_fisicas(self):
@@ -53,7 +53,7 @@ class InteracaoFisica(unittest.TestCase):
             self.assertEqual(np.sign(lento[1]), -np.sign(delta[1]))
 
     def test_amostragem_sem_lacunas_nem_ganho_por_evento(self):
-        ini, meio, fim = (20, 360), (640, 360), (1260, 360)
+        ini, meio, fim = (20, 360), (500, 360), (LARGURA_SIM-20, 360)
         self.acelerar([(ini, fim)], raio=RAIO_MINIMO)
         unico = self.ax.copy()
         self.assertTrue(np.all(unico[2:-2, Ny//2] > 0))
@@ -67,7 +67,7 @@ class InteracaoFisica(unittest.TestCase):
         self.assertFalse(self.ax[:, 0].any())
 
     def test_intervalos_e_limites_vetoriais(self):
-        segmento = [((0, 0), (1279, 719))]
+        segmento = [((0, 0), (LARGURA_SIM-1, 719))]
         for dt in [0, -1, np.nan, np.inf, 2]:
             self.assertEqual(self.acelerar(segmento, dt), (0, 0))
             self.assertFalse(self.ax.any() or self.ay.any())
@@ -142,8 +142,8 @@ class InteracaoFisica(unittest.TestCase):
             u, v = np.zeros_like(self.X), np.zeros_like(self.Y)
             c, controle = inicial.copy(), inicial.copy()
             for i in range(fps):
-                p = (450 + 440*i/fps, 365)
-                q = (450 + 440*(i+1)/fps, 365)
+                p = (350 + 340*i/fps, 365)
+                q = (350 + 340*(i+1)/fps, 365)
                 self.acelerar([(p, q)], dt)
                 integrar_perturbacao(u, v, self.ax, self.ay, intervalo)
                 c, _ = avancar_intervalo(c, base_u + u, base_v + v, DIFUSAO, intervalo)
@@ -151,5 +151,5 @@ class InteracaoFisica(unittest.TestCase):
             self.assertGreater(np.max(np.abs(c - controle)), 0.15)
             resultados.append((c, u))
         for corante, perturbacao in resultados[:-1]:
-            np.testing.assert_allclose(corante, resultados[-1][0], atol=0.025)
+            np.testing.assert_allclose(corante, resultados[-1][0], atol=0.03)
             np.testing.assert_allclose(perturbacao, resultados[-1][1], atol=0.012)

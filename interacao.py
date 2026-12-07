@@ -6,7 +6,7 @@ import numpy as np
 
 from calcs import pixel_para_fisico
 from default import (
-    ACELERACAO_MAXIMA, AMORTECIMENTO, CONCENTRACAO_FONTE_MAXIMA, Dx, Dy, GANHO_MOUSE, HORIZONTAL,
+    ACELERACAO_MAXIMA, AMORTECIMENTO, CONCENTRACAO_FONTE_MAXIMA, Dx, Dy, GANHO_MOUSE, LARGURA_SIM,
     INTERVALO_REAL_MAXIMO, MAX_AMOSTRAS, MAX_SEGMENTOS, PASSO_RAIO, PERTURBACAO_MAXIMA,
     DECAIMENTO_PRESSAO, FATOR_SIGMA_RADIAL, IMPULSO_RADIAL_INICIAL,
     INTENSIDADE_REPULSAO, MAX_IMPULSOS_RADIAIS,
@@ -24,7 +24,7 @@ class Arraste:
 
     def apontar(self, pos):
         x, y = pos
-        self.cursor = pos if 0 <= x < HORIZONTAL and 0 <= y < VERTICAL else None
+        self.cursor = pos if 0 <= x < LARGURA_SIM and 0 <= y < VERTICAL else None
         if self.cursor is None:
             self.soltar()
 
