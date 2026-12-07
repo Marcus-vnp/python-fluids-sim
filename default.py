@@ -64,3 +64,11 @@ DECAIMENTO_PRESSAO = 2.5    # 1 / s simulado
 
 DIFUSAO_MAXIMA = 0.005
 VISCOSIDADE_MAXIMA = 0.005
+DENSIDADE_RELATIVA = 1.0
+INTENSIDADE_BASE = 1.0
+INTENSIDADE_PRESSAO = 1.0
+INTENSIDADE_CORANTE = 1.0
+DOSE_CORANTE = 0.25          # concentração por clique, antes do multiplicador
+TAXA_CORANTE = 1.5           # concentração por segundo simulado
+CONCENTRACAO_FONTE_MAXIMA = 3.0
+REFERENCIA_CORANTE = 1.0

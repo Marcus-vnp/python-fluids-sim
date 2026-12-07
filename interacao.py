@@ -6,7 +6,7 @@ import numpy as np
 
 from calcs import pixel_para_fisico
 from default import (
-    ACELERACAO_MAXIMA, AMORTECIMENTO, Dx, Dy, GANHO_MOUSE, HORIZONTAL,
+    ACELERACAO_MAXIMA, AMORTECIMENTO, CONCENTRACAO_FONTE_MAXIMA, Dx, Dy, GANHO_MOUSE, HORIZONTAL,
     INTERVALO_REAL_MAXIMO, MAX_AMOSTRAS, MAX_SEGMENTOS, PASSO_RAIO, PERTURBACAO_MAXIMA,
     DECAIMENTO_PRESSAO, FATOR_SIGMA_RADIAL, IMPULSO_RADIAL_INICIAL,
     INTENSIDADE_REPULSAO, MAX_IMPULSOS_RADIAIS,
@@ -123,7 +123,11 @@ def integrar_perturbacao(u, v, ax, ay, dt):
     v *= decaimento
     u += ganho * ax
     v += ganho * ay
-    divisor = np.maximum(1.0, np.hypot(u, v) / PERTURBACAO_MAXIMA)
+    limitar_norma(u, v, PERTURBACAO_MAXIMA)
+
+
+def limitar_norma(u, v, limite):
+    divisor = np.maximum(1.0, np.hypot(u, v) / limite)
     u /= divisor
     v /= divisor
 
@@ -177,12 +181,12 @@ class Repulsao:
         self.soltar()
         self.impulsos.clear()
 
-    def contribuir(self, u, v, ax, ay, X, Y, raio, dt_real, direcional):
+    def contribuir(self, u, v, ax, ay, X, Y, raio, dt_real, direcional=False, *, rho=1.0):
         """Aplica os saltos de velocidade e soma a aceleração do frame."""
         if 0 < dt_real <= INTERVALO_REAL_MAXIMO:
             for pos, alcance, sinal in self.impulsos:
                 somar_repulsao(u, v, X, Y, pixel_para_fisico(*pos), alcance,
-                              sinal * IMPULSO_RADIAL_INICIAL)
+                              sinal * IMPULSO_RADIAL_INICIAL / rho)
             if self.centro is not None:
                 pontos = [self.centro]
                 if self.segmentos:
@@ -191,9 +195,7 @@ class Repulsao:
                 for pos in pontos:
                     somar_repulsao(ax, ay, X, Y, pixel_para_fisico(*pos), raio, intensidade)
                 if direcional:
-                    divisor = np.maximum(1.0, np.hypot(ax, ay) / ACELERACAO_MAXIMA)
-                    ax /= divisor
-                    ay /= divisor
+                    limitar_norma(ax, ay, ACELERACAO_MAXIMA)
         self.limpar_frame()
 
     def limpar_frame(self):
@@ -201,23 +203,45 @@ class Repulsao:
         self.impulsos.clear()
 
 
-def adicionar_pressao(p, X, Y, centro, raio, magnitude):
-    """Soma um disco gaussiano de pressão, limitado ao teto do campo."""
+def adicionar_gaussiana(campo, X, Y, centro, raio, quantidade, teto):
+    """Deposita uma gaussiana que vai a zero com inclinação nula no raio."""
     janela, rx, ry = _janela_gaussiana(centro, raio)
     q2 = ((X[janela] - centro[0]) / rx)**2 + ((Y[janela] - centro[1]) / ry)**2
-    # Mesmo formato da gaussiana do arraste: pico no centro, zero na borda.
-    p[janela] += magnitude * np.exp(-4.5 * q2)
-    np.minimum(p, PRESSAO_MAXIMA, out=p)
+    t = np.clip((q2 - 4/9) / (1 - 4/9), 0, 1)
+    destino = campo[janela]
+    dose = quantidade * np.exp(-4.5 * q2) * (1 - t*t * (3 - 2*t))
+    destino += np.minimum(dose, np.maximum(0.0, teto - destino))
 
 
-def forca_pressao(p, ax, ay):
-    """Soma -grad(p) em ax, ay: região de alta pressão empurra para fora."""
-    dpx = (np.roll(p, -1, axis=0) - np.roll(p, 1, axis=0)) / (2 * Dx)
-    dpy = (np.roll(p, -1, axis=1) - np.roll(p, 1, axis=1)) / (2 * Dy)
-    ax += -FORCA_PRESSAO * dpx
-    ay += -FORCA_PRESSAO * dpy
+def adicionar_pressao(p, X, Y, centro, raio, magnitude):
+    adicionar_gaussiana(p, X, Y, centro, raio, magnitude, PRESSAO_MAXIMA)
+
+
+def forca_pressao(p, ax, ay, intensidade=1.0):
+    """Soma -grad(P) com diferenças centrais internas e unilaterais nas bordas."""
+    dpx, dpy = np.gradient(p, Dx, Dy)
+    ax -= FORCA_PRESSAO * intensidade * dpx
+    ay -= FORCA_PRESSAO * intensidade * dpy
 
 
 def relaxar_pressao(p, dt):
     """Decaimento exponencial do campo de pressão."""
     p *= exp(-DECAIMENTO_PRESSAO * dt)
+
+
+class FonteLocal(Repulsao):
+    """Reaproveita o estado de clique, retenção e trajetória de um gesto local."""
+
+    def depositar(self, campo, X, Y, raio, impulso, continuo, deposito):
+        for pos, alcance, _ in self.impulsos:
+            deposito(campo, X, Y, pixel_para_fisico(*pos), alcance, impulso)
+        if self.centro is not None and continuo:
+            amostras = _amostrar_trajetoria(self.segmentos, raio) if self.segmentos else None
+            pontos = amostras[0] if amostras is not None else [self.centro]
+            for pos in pontos:
+                deposito(campo, X, Y, pixel_para_fisico(*pos), raio, continuo / len(pontos))
+        self.limpar_frame()
+
+
+def adicionar_corante(c, X, Y, centro, raio, quantidade):
+    adicionar_gaussiana(c, X, Y, centro, raio, quantidade, CONCENTRACAO_FONTE_MAXIMA)
