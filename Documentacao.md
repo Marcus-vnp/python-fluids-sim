@@ -391,3 +391,18 @@ Cada par usa o mesmo estado inicial e a mesma sequência de eventos, variando so
 - [Painel e inserção de corante em resolução original](evidencias/painel-propriedades.png)
 
 No campo nulo, o pico de concentração caiu de 0,999 para 0,665 com o aumento de $D$ após 181 quadros. A viscosidade máxima baixou o pico da velocidade de 0,551 para 0,259 m/s, enquanto a região acima de 0,1 m/s passou de 488 a 532 nós. Para o mesmo gesto, a densidade de 3,0 produziu pico de 0,248 m/s e a densidade de 0,5 produziu 1,486 m/s.
+
+### Testes e desempenho da versão final
+
+A `main` de referência (`48b09f3`) executou 34 testes com 14 falhas de integração. A versão final executou 45 testes com sucesso. Os eventos agora acionam os controles do menu. As verificações cobrem, entre outros casos, pressão sem conexão entre bordas, viscosidade zero, propagação viscosa, densidade aplicada a impulsos e forças, fonte estática a 25/50/100 FPS, e o mesmo campo passado ao solver e ao desenho.
+
+Medições de 300 quadros após 30 de aquecimento, em janela nominal de 1280 × 720, modo Combinado, densidade visual média, driver SDL dummy e Python 3.14 com pygame-ce 2.5.8. As medições limitadas usam o alvo de 60 FPS. As sem limitador usam intervalo fixo equivalente a 60 Hz para medir capacidade do loop, sem compositor.
+
+| Cenário | Main em FPS | Final em FPS | p95 do tempo de quadro antes/depois |
+| --- | ---: | ---: | ---: |
+| Repouso com limitador | 61,93 | 62,03 | 16,81 / 16,81 ms |
+| Arraste repulsivo com limitador | 61,75 | 61,91 | 17,03 / 16,88 ms |
+| Repouso sem limitador | 235,23 | 216,01 | 4,55 / 4,86 ms |
+| Arraste repulsivo sem limitador | 219,85 | 208,07 | 4,97 / 5,17 ms |
+
+O ensaio `python -m tests.ensaio_propriedades` percorreu os quatro modos de interação, três visualizações, nove campos e extremos dos sliders. Foram **18.618 quadros em 301,040 s**, com média de **61,85 FPS**, pico de concentração **2,026715** e pico de velocidade total **2,502243 m/s simulados**. Cada quadro foi verificado quanto à finitude, à faixa de concentração, ao formato da grade e ao limite temporal de estabilidade do transporte. A avaliação usou entrada sintética e SDL dummy. O desempenho com compositor e a ergonomia com mouse físico permanecem sem medição nesta versão.
