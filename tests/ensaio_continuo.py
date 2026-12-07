@@ -12,6 +12,7 @@ import pygame as pg
 
 import main
 from default import PERTURBACAO_MAXIMA
+from tests.test_controles import controle
 
 
 def executar():
@@ -27,6 +28,7 @@ def executar():
         lote = ler_eventos()
         pos = round(640 + 190 * sin(4 * tempo)), round(360 + 115 * sin(6 * tempo))
         if quadros == 0:
+            lote.append(controle("modo_mouse:direcional"))
             lote.append(pg.event.Event(pg.MOUSEBUTTONDOWN, button=1, pos=pos))
         if tempo >= 301:
             lote.append(pg.event.Event(pg.QUIT))
