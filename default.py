@@ -21,7 +21,7 @@ DIFUSAO = 0.0005
 ESCALA_TEMPO = 0.375
 DT_MAXIMO = 0.012
 INTERVALO_REAL_MAXIMO = 0.05
-MAX_SUBPASSOS = 12
+MAX_SUBPASSOS = 16
 
 # O raio em pixels mede o suporte completo da gaussiana (três sigmas).
 RAIO_INICIAL = 144
@@ -61,3 +61,6 @@ TAXA_PRESSAO = 3.0          # magnitude/s enquanto o botão fica pressionado
 PRESSAO_MAXIMA = 4.0        # teto do campo escalar
 FORCA_PRESSAO = 25.0        # m / (s simulado)² por unidade de gradiente
 DECAIMENTO_PRESSAO = 2.5    # 1 / s simulado
+
+DIFUSAO_MAXIMA = 0.005
+VISCOSIDADE_MAXIMA = 0.005
