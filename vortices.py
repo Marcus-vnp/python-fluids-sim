@@ -1,12 +1,6 @@
-"""Vórtices pontuais de Lamb-Oseen: velocidade induzida, movimento mútuo e espalhamento viscoso.
-
-Cada vórtice tem posição física (x, y), circulação gama (> 0 anti-horário) e núcleo rc2 = rc².
-Velocidade tangencial: v = gama / (2 pi r) * (1 - exp(-r² / rc²)).
-Viscosidade nu: rc² cresce 4·nu por segundo simulado.
-
-As distâncias usam a escala isotrópica da tela (AJUSTE_X/Y), então o vórtice aparece circular
-e o campo continua com divergência zero no domínio físico.
-"""
+# Cada vórtice tem posição física (x, y), circulação gama (> 0 anti-horário) e núcleo rc2 = rc².
+# Velocidade tangencial: v = gama / (2 pi r) * (1 - exp(-r² / rc²)).
+# Viscosidade nu: rc² cresce 4·nu por segundo simulado.
 
 import numpy as np
 
@@ -20,7 +14,7 @@ DOIS_PI = 2 * np.pi
 
 
 def _induzida(px, py, x, y, gama, rc2):
-    """Velocidade física induzida por todos os vórtices nos pontos (px, py)."""
+    # Velocidade induzida por todos os vórtices nos pontos (px, py)
     u = np.zeros_like(px)
     v = np.zeros_like(px)
     for xk, yk, gk, ck in zip(x, y, gama, rc2):
@@ -60,7 +54,7 @@ class Vortices:
         self.gama, self.rc2 = self.gama[manter], self.rc2[manter]
 
     def campo(self, X, Y):
-        """Campo (u, v) induzido na grade, com a velocidade limitada para não quebrar o CFL."""
+        # Campo (u, v) induzido na grade, com a velocidade limitada para não quebrar
         if not len(self):
             return np.zeros_like(X), np.zeros_like(Y)
         u, v = _induzida(X, Y, self.x, self.y, self.gama, self.rc2)
@@ -68,7 +62,7 @@ class Vortices:
         return u / divisor, v / divisor
 
     def _mutua(self, x, y):
-        """Velocidade de cada vórtice induzida pelos outros (núcleos somados: par simétrico)."""
+        # Velocidade de cada vórtice induzida pelos outros (núcleos somados)
         if len(self) < 2:
             return np.zeros(len(self)), np.zeros(len(self))
         dx = (x[:, None] - x[None, :]) * AJUSTE_X          # [alvo, fonte]
@@ -80,7 +74,7 @@ class Vortices:
         return -(f * dy).sum(axis=1) / AJUSTE_X, (f * dx).sum(axis=1) / AJUSTE_Y
 
     def avancar(self, dt, nu, u_ext, v_ext):
-        """Move os vórtices (RK2) no escoamento externo + indução mútua e espalha os núcleos."""
+        # Move os vórtices no escoamento externo + indução mútua e espalha os núcleos
         if not len(self) or dt <= 0:
             return
 
