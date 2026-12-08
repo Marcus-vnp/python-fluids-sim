@@ -5,7 +5,6 @@ from default import Dx, Dy, DT_MAXIMO, MAX_SUBPASSOS
 
 
 def calcular_dt(u, v, D, seguranca=0.8, *, nu=0.0):
-    """Limite para os dois operadores explícitos aplicados em sequência."""
     taxa_adv = np.max(np.abs(u) / Dx + np.abs(v) / Dy)
     taxa_dif = 2 * max(D, nu) * (1 / Dx**2 + 1 / Dy**2)
     if not np.isfinite([taxa_adv, taxa_dif, D, nu, seguranca]).all():
@@ -55,7 +54,6 @@ def avancar(c, u, v, D, dt):
 
 
 def dividir_intervalo(intervalo, limite):
-    """Cobre o intervalo completo ou sinaliza uma configuração fora do orçamento."""
     passos = max(1, int(np.ceil(intervalo / limite)))
     if passos > MAX_SUBPASSOS:
         raise ValueError("Intervalo fora do orçamento estável de subpassos")
@@ -63,15 +61,14 @@ def dividir_intervalo(intervalo, limite):
 
 
 def difundir_perturbacao(u, v, nu, intervalo):
-    """Difusão explícita com fluxo normal nulo nas quatro bordas."""
+    # Difusão explícita com fluxo normal nulo
     if nu == 0:
         return
     limite = calcular_dt(0, 0, 0, nu=nu)
     passos, dt = dividir_intervalo(intervalo, limite)
     for _ in range(passos):
         for f in (u, v):
-            # Cada face interna troca valores entre vizinhos. Na face externa,
-            # o fluxo é zero e não há vizinho na borda oposta.
+            # Cada face interna troca valores entre vizinhos. Na face externa o fluxo é zero e não há vizinho na borda oposta.
             dx = nu * dt / Dx**2 * np.diff(f, axis=0)
             dy = nu * dt / Dy**2 * np.diff(f, axis=1)
             f[:-1, :] += dx
@@ -81,7 +78,7 @@ def difundir_perturbacao(u, v, nu, intervalo):
 
 
 def avancar_intervalo(c, u, v, D, intervalo):
-    """Integra advecção e difusão com o campo total congelado no intervalo."""
+    # Integra advecção e difusão com o campo total congelado no intervalo
     passos, dt = dividir_intervalo(intervalo, calcular_dt(u, v, D))
     for _ in range(passos):
         c = avancar(c, u, v, D, dt)
