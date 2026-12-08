@@ -1,5 +1,10 @@
 # Simulador 2D de fluidos
 
+## Criadores
+
+Marcus Vinicius (Marcus-vnp)
+Vinicius Tacaná (vinytacana)
+
 Projeto de Cálculo III que mostra o transporte de um corante por um campo vetorial. O menu lateral permite alterar o campo e as propriedades físicas durante a simulação.
 
 ## Executar
