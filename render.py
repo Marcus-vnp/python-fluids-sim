@@ -16,7 +16,6 @@ def desenhar_grade(tela):
 
 
 def geometria_vetores(u, v, passo):
-    """Pontos da haste e das duas asas, já projetados em pixels (N × 5 × 2)."""
     inicio = passo // 2
     amostra = np.s_[inicio::passo, inicio::passo]
     us, vs = u[amostra], v[amostra]
