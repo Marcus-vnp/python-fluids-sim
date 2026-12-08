@@ -7,12 +7,12 @@ from default import *
 from calcs import *
 # Funcao de teste para desenhar grade na tela
 def desenhar_grade(tela):
-    for i in range(Nx + 1):
+    for i in range(Nx):
         x = i * TAMANHO_CELULA_X
         pg.draw.line(tela, (60, 60, 60), (x, 0), (x, VERTICAL), 1)
-    for j in range(Ny + 1):
-        y = VERTICAL - j * TAMANHO_CELULA_Y
-        pg.draw.line(tela, (60, 60, 60), (0, y), (HORIZONTAL, y), 1)
+    for j in range(Ny):
+        y = VERTICAL - 1 - j * TAMANHO_CELULA_Y
+        pg.draw.line(tela, (60, 60, 60), (0, y), (LARGURA_SIM, y), 1)
 
 
 def geometria_vetores(u, v, passo):
@@ -49,9 +49,10 @@ def desenhar_vetores(tela, u, v, passo=4, sobre_corante=False):
         pg.draw.aalines(tela, COR_VETOR, False, pontos)
 
 
-def desenhar_corante(tela, grade_rgb, c):
+def desenhar_corante(tela, grade_rgb, c, referencia=None):
     # surfarray também usa (x, y). Inverter y alinha a mancha com o mouse.
-    valor = 2 * c[:, ::-1] / max(c.max(), 1e-6)
+    escala = max(c.max(), 1e-6) if referencia is None else referencia
+    valor = 2 * c[:, ::-1] / escala
     claro = 255 * np.clip(valor - 1, 0, 1)
     pixels = pg.surfarray.pixels3d(grade_rgb)
     pixels[:, :, 0] = 255 * np.clip(valor, 0, 1)

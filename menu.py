@@ -1,14 +1,11 @@
-"""Menu lateral esquerdo: sliders, seletor e botões que alteram as propriedades do fluido.
-
-Os sliders escrevem direto em Parametros. Seletor e botões não mexem na simulação: pedem uma
-ação (texto como 'pausar' ou 'campo:rotacao') que o main executa. O teclado usa o mesmo caminho.
-"""
+"""Controles por mouse para o painel lateral direito."""
 
 import math
 
 import pygame as pg
 
-from default import LARGURA_MENU, VERTICAL
+from calcs import CAMPOS_BASE
+from default import DIFUSAO_MAXIMA, LARGURA_MENU, LARGURA_SIM, RAIO_MAXIMO, RAIO_MINIMO, VERTICAL, VISCOSIDADE_MAXIMA
 
 FUNDO = (22, 27, 31)
 BORDA = (52, 60, 66)
@@ -30,13 +27,13 @@ def texto_ajustado(fonte, conteudo, cor, largura_max):
 
 
 class Slider:
-    ALTURA = 40
+    ALTURA = 35
 
     def __init__(self, rotulo, attr, x, y, largura, vmin, vmax, formato, log=False):
         self.rotulo, self.attr, self.formato = rotulo, attr, formato
         self.vmin, self.vmax, self.log = vmin, vmax, log
-        self.area = pg.Rect(x, y, largura, self.ALTURA)
-        self.trilha = pg.Rect(x, y + 25, largura, 6)
+        self.area = pg.Rect(x, y, largura + 1, self.ALTURA)
+        self.trilha = pg.Rect(x, y + 22, largura, 6)
         self.arrastando = False
 
     def _t_do_valor(self, valor):
@@ -128,101 +125,84 @@ class Botao:
         tela.blit(txt, txt.get_rect(center=self.rect.center))
 
 
-AJUDA = (
-    "Esq: arrasta   Dir: repele",
-    "Shift+Esq: vórtice anti-hor.",
-    "Shift+Dir: vórtice horário",
-    "Roda: raio  C: limpa vórtices",
-    "Espaço: pausa   R: reinicia",
-    "F1-F3: modo   G: densidade",
-    "1-3: campo base",
-)
-
-
 class Menu:
     def __init__(self, params, fonte, fonte_pequena):
         self.params, self.fonte, self.pequena = params, fonte, fonte_pequena
-        self.rect = pg.Rect(0, 0, LARGURA_MENU, VERTICAL)
-        self._acoes = []
-        m = 16
-        w = LARGURA_MENU - 2 * m
-        self.titulo = ("PROPRIEDADES", m, 14)
+        self.rect = pg.Rect(LARGURA_SIM, 0, LARGURA_MENU, VERTICAL)
         self.secoes = []
         self.sliders = []
-        y = 44
+        self.seletores = []
+        x, largura = self.rect.x + 14, self.rect.w - 28
+        y = 15
 
-        def secao(texto, y):
-            self.secoes.append((texto, m, y))
-            return y + 22
-
-        def slider(*args, **kw):
+        def secao(titulo):
             nonlocal y
-            self.sliders.append(Slider(args[0], args[1], m, y, w, *args[2:], **kw))
-            y += Slider.ALTURA + 4
+            self.secoes.append((titulo, x, y))
+            y += 20
 
-        y = secao("Campo base", y)
-        self.seletor = Seletor("campo", (("Rotação", "rotacao"), ("Horizontal", "horizontal"),
-                                         ("Nenhum", "nenhum")), pg.Rect(m, y, w, 28))
-        y += 36
-        slider("Intensidade base", "intensidade", 0.0, 2.0, "{:.2f}")
-        y += 6
-        y = secao("Vórtices (Shift + clique)", y)
-        slider("Circulação", "gama", 0.05, 1.5, "{:.2f}")
-        slider("Núcleo", "nucleo", 0.025, 0.12, "{:.3f}")
-        slider("Viscosidade", "nu", 0.0, 0.005, "{:.4f}")
-        y += 6
-        y = secao("Corante", y)
-        slider("Difusão", "D", 1e-5, 1e-2, "{:.1e}", log=True)
-        slider("Decaimento", "decaimento", 0.0, 0.5, "{:.2f}")
-        slider("Empuxo (+ sobe)", "empuxo", -1.0, 1.0, "{:+.2f}")
-        y += 4
-        meio = (w - 8) // 2
-        self.botoes = [
-            Botao("Limpar", "limpar_vortices", pg.Rect(m, y, meio, 30)),
-            Botao("Reiniciar", "reiniciar_corante", pg.Rect(m + meio + 8, y, meio, 30)),
-        ]
-        y += 36
-        self.botao_pausa = Botao("Pausar", "pausar", pg.Rect(m, y, w, 30))
-        self.botoes.append(self.botao_pausa)
-        self.y_ajuda = y + 42
+        def slider(rotulo, attr, minimo, maximo, formato):
+            nonlocal y
+            self.sliders.append(Slider(rotulo, attr, x, y, largura, minimo, maximo, formato))
+            y += Slider.ALTURA
 
-    def pedir(self, acao):
-        self._acoes.append(acao)
+        def seletor(attr, opcoes):
+            nonlocal y
+            self.seletores.append(Seletor(attr, opcoes, pg.Rect(x, y, largura, 23)))
+            y += 27
 
-    def coletar(self):
-        acoes, self._acoes = self._acoes, []
-        return acoes
+        secao("PROPRIEDADES")
+        slider("Difusão do corante", "D", 0, DIFUSAO_MAXIMA, "{:.5f}")
+        slider("Viscosidade cinemática", "nu", 0, VISCOSIDADE_MAXIMA, "{:.5f}")
+        slider("Densidade relativa", "rho", 0.5, 3, "{:.2f}")
+        slider("Intensidade da pressão", "pressao", 0, 2, "{:.2f}")
+        slider("Intensidade do campo", "intensidade", 0, 2, "{:.2f}")
+        secao("INTERAÇÃO")
+        seletor("modo_mouse", (("Atração / repulsão", "pontos"), ("Direcional", "direcional")))
+        seletor("modo_mouse", (("Pressão", "pressao"), ("Inserção de corante", "insercao")))
+        slider("Raio de influência", "raio", RAIO_MINIMO, RAIO_MAXIMO, "{:.0f} px")
+        slider("Intensidade de inserção", "corante", 0, 2, "{:.2f}")
+        secao("VISUALIZAÇÃO")
+        seletor("exibicao", (("Corante", "Corante"), ("Vetores", "Vetores"), ("Combinado", "Combinado")))
+        seletor("densidade", (("Baixa", 0), ("Média", 1), ("Alta", 2)))
+        seletor("escala", (("Escala automática", "auto"), ("Escala fixa", "fixa")))
+        secao("CAMPO VETORIAL")
+        for i in range(0, len(CAMPOS_BASE), 3):
+            seletor("campo", CAMPOS_BASE[i:i+3])
+        secao("CONTROLE")
+        meio = (largura - 6) // 2
+        self.botao_pausa = Botao("Pausar", "pausa", pg.Rect(x, y, meio, 25))
+        self.botoes = [self.botao_pausa, Botao("Resetar", "reset", pg.Rect(x + meio + 6, y, meio, 25))]
+        self.botoes.append(Botao("Restaurar padrões", "padroes", pg.Rect(x, y + 30, largura, 25)))
 
-    def evento(self, e):
-        """Retorna True se o menu usou o evento (a simulação não deve vê-lo)."""
-        if e.type in (pg.WINDOWLEAVE, pg.WINDOWFOCUSLOST):
-            for s in self.sliders:
-                s.arrastando = False
-            return False
-        if e.type not in (pg.MOUSEBUTTONDOWN, pg.MOUSEBUTTONUP, pg.MOUSEMOTION):
-            return False
-        if any([s.evento(e, self.params) for s in self.sliders]):
-            return True
-        if e.type in (pg.MOUSEBUTTONDOWN, pg.MOUSEBUTTONUP) and self.rect.collidepoint(e.pos):
-            if e.type == pg.MOUSEBUTTONDOWN and e.button == 1:
-                for w in (self.seletor, *self.botoes):
-                    acao = w.clique(e.pos)
-                    if acao:
-                        self.pedir(acao)
-            return True
-        return False
+    def evento(self, evento):
+        """Retorna se o menu consumiu o evento e a ação discreta, se houver."""
+        if evento.type in (pg.WINDOWLEAVE, pg.WINDOWFOCUSLOST):
+            for slider in self.sliders:
+                slider.arrastando = False
+            return False, None
+        if evento.type not in (pg.MOUSEBUTTONDOWN, pg.MOUSEBUTTONUP, pg.MOUSEMOTION):
+            return False, None
+        for slider in self.sliders:
+            if slider.evento(evento, self.params):
+                return True, None
+        if not self.rect.collidepoint(evento.pos):
+            return False, None
+        if evento.type == pg.MOUSEBUTTONDOWN and evento.button == 1:
+            for controle in (*self.seletores, *self.botoes):
+                acao = controle.clique(evento.pos)
+                if acao is not None:
+                    return True, acao
+        return True, None
 
     def desenhar(self, tela, pausado):
         pg.draw.rect(tela, FUNDO, self.rect)
-        pg.draw.line(tela, BORDA, (LARGURA_MENU - 1, 0), (LARGURA_MENU - 1, VERTICAL))
-        texto, x, y = self.titulo
-        tela.blit(self.fonte.render(texto, True, DESTAQUE), (x, y))
+        pg.draw.line(tela, BORDA, self.rect.topleft, self.rect.bottomleft)
         for texto, x, y in self.secoes:
-            tela.blit(self.pequena.render(texto.upper(), True, SUAVE), (x, y))
-        self.seletor.desenhar(tela, self.pequena, self.params)
-        for s in self.sliders:
-            s.desenhar(tela, self.pequena, self.params)
-        for b in self.botoes:
-            b.desenhar(tela, self.pequena, ("Retomar" if pausado else "Pausar") if b is self.botao_pausa else None)
-        for k, linha in enumerate(AJUDA):
-            tela.blit(texto_ajustado(self.pequena, linha, SUAVE, LARGURA_MENU - 32), (16, self.y_ajuda + 15 * k))
+            tela.blit(self.pequena.render(texto, True, DESTAQUE), (x, y))
+        for seletor in self.seletores:
+            seletor.desenhar(tela, self.pequena, self.params)
+        for slider in self.sliders:
+            slider.desenhar(tela, self.pequena, self.params)
+        for botao in self.botoes:
+            rotulo = "Retomar" if pausado and botao is self.botao_pausa else None
+            botao.desenhar(tela, self.pequena, rotulo)

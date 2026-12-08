@@ -1,3 +1,5 @@
+> Os controles vigentes estão em [Modelo final e propriedades físicas](#modelo-final-e-propriedades-físicas). As seções anteriores registram os controles e as medições nas versões em que os recursos foram introduzidos.
+
 ## Primeiros Passos 22/10
 
 - Criei a estrutura do projeto
@@ -322,3 +324,85 @@ Para repetir os testes e o ensaio com NumPy e Pygame instalados, execute na raiz
 python -m unittest discover -s tests -v
 python -m tests.ensaio_radial
 ```
+
+## Modelo final e propriedades físicas
+
+O painel lateral é a interface principal. Na janela de 1280 × 720 pixels, os 1000 × 720 à esquerda representam todo o domínio físico $[0,1]^2$ m². Os 280 pixels à direita contêm os controles. A grade permanece em 128 × 72 nós, com $D_x=1/127$ m e $D_y=1/71$ m. O cursor e as setas usam a transformação $x=p_x/999$, $y=(719-p_y)/719$. O alcance circular em pixels corresponde a uma região elíptica em metros.
+
+| Controle | Intervalo e padrão | Efeito |
+| --- | --- | --- |
+| Difusão $D$ | 0 a 0,005 m²/s, padrão 0,0005 | Espalha gradientes de concentração. |
+| Viscosidade cinemática $\nu$ | 0 a 0,005 m²/s, padrão 0 | Espalha e suaviza a perturbação de velocidade. |
+| Densidade relativa $\rho$ | 0,5 a 3, padrão 1 | Divide a aceleração total e cada salto instantâneo de velocidade uma vez. |
+| Intensidade da pressão | 0 a 2, padrão 1 | Multiplica a força derivada da pressão acumulada. |
+| Intensidade do campo $\alpha$ | 0 a 2, padrão 1 | Escala o campo base usado pelo solver e pelas setas. |
+| Raio | 36 a 240 px, padrão 144 | Limita o suporte espacial. O scroll ajusta em 12 px sobre o domínio. |
+| Intensidade de inserção | 0 a 2, padrão 1 | Multiplica a dose inicial e a taxa contínua de corante. |
+| Escala de cor | Automática ou fixa, padrão automática | A fixa usa $c=1$ como referência. Valores a partir de 1 atingem o amarelo máximo. |
+
+O botão esquerdo segue a opção do painel. Em **Atração / repulsão**, ele expele o fluido. Em **Direcional**, aplica força durante o arraste. Em **Pressão** e **Inserção de corante**, aplica uma dose no clique e uma contribuição por segundo simulado enquanto pressionado. O direito atrai nos quatro modos. Entrar no painel ou sair do domínio cancela o gesto, assim como perder o foco. É necessário pressionar novamente para continuar. Ao pausar, o estado físico fica congelado. **Resetar** restaura a mancha e limpa perturbação e pressão. **Restaurar padrões** recupera valores e seleções iniciais, zera as forças e preserva a concentração.
+
+### Advecção, fonte e perturbação
+
+$$
+\partial_t c+\mathbf V\cdot\nabla c=D\nabla^2c+S,
+\qquad
+\partial_t\mathbf p=\frac{\mathbf f_{\rm mouse}-\nabla P}{\rho}+\nu\nabla^2\mathbf p-\lambda\mathbf p,
+\qquad
+\mathbf V=\alpha\mathbf V_{\rm base}+\mathbf p.
+$$
+
+A advecção usa diferenças a montante (upwind) e o corante difunde por diferenças finitas centradas. O gradiente contém as derivadas em $x$ e $y$. O Laplaciano soma as segundas derivadas, aproximadas por $(f_{i+1,j}-2f_{i,j}+f_{i-1,j})/D_x^2$ e pela expressão equivalente em $y$. Para a viscosidade, as duas componentes difundem separadamente com fluxo normal nulo nas quatro bordas. Com $\nu=0$, essa etapa é omitida. A concentração tem valor prescrito igual a zero na borda.
+
+A densidade é uniforme e relativa ao valor de referência. Os ganhos do mouse medem aceleração e salto de velocidade para $\rho=1$. A pressão armazenada é adimensional. Um fator de 25 m²/s² converte o gradiente da pressão relativa em aceleração antes da divisão por densidade. O gradiente usa diferenças centrais no interior e unilaterais nas extremidades. A pressão cresce por dose de 0,8 no clique e por 3 unidades por segundo simulado enquanto o botão está pressionado, com teto de 4 e decaimento exponencial de 2,5 s⁻¹ simulados. Ao soltar, as doses cessam e o gradiente residual decai junto com a pressão.
+
+A fonte $S$ usa uma gaussiana com corte suave no raio. Sua dose inicial é 0,25 e a taxa de referência é 1,5 unidades de concentração por segundo simulado. A trajetória é amostrada pelo comprimento e as contribuições contínuas são divididas pelo número de amostras. A fonte é limitada a concentração 3. A independência em relação ao FPS é aproximada para fontes móveis e para a pressão, pois o cálculo usa valores médios por quadro e operadores sequenciais.
+
+O integrador exponencial aplica a força e o amortecimento $\lambda=3,2$ s⁻¹ simulados uma vez. A norma da aceleração composta é limitada a 48 m/s² simulados após dividir por $\rho$, e a da perturbação é limitada a 2 m/s. A difusão viscosa usa combinações convexas dos vizinhos e preserva esse limite. O mesmo campo total é usado pelo corante e pelas setas.
+
+A advecção verifica $\max(|u|/D_x+|v|/D_y)$. As duas difusões verificam $2D(D_x^{-2}+D_y^{-2})$ e $2\nu(D_x^{-2}+D_y^{-2})$, respectivamente, com fator de segurança de 0,8. Cada operador explícito divide seu intervalo em subpassos que o cobrem integralmente. O teto de 16 subpassos cobre a faixa dos controles. Em um quadro com mais de 50 ms reais, a aplicação limita o intervalo e sinaliza o corte no HUD. Configurações fora da faixa que excedam o orçamento são sinalizadas pelo integrador.
+
+### Campos base
+
+Use $x'=x-0,5$ e $y'=y-0,5$. Os coeficientes de referência valem numericamente 1, em m/s para campos uniformes e s⁻¹ para campos lineares.
+
+| Campo | Vetor $(u,v)$ |
+| --- | --- |
+| Nulo | $(0,0)$ |
+| Horizontal | $(1,0)$ |
+| Vertical | $(0,1)$ |
+| Horário | $(y',-x')$ |
+| Anti-horário | $(-y',x')$ |
+| Expulsivo | $(x',y')$ |
+| Atrativo | $(-x',-y')$ |
+| Cisalhamento | $(y',0)$ |
+| Sela | $(x',-y')$ |
+
+Para isolar a difusão, escolha **Nulo** e compare $D=0$ com o máximo. Para comparar densidades e viscosidades, mantenha o mesmo campo e clique no mesmo ponto. Para relacionar gradiente e movimento, escolha **Pressão** e **Combinado** e segure o botão esquerdo. Para acompanhar a advecção de uma fonte, use **Inserção de corante** com o campo horizontal.
+
+O modelo usa um campo prescrito com perturbações aditivas. A pressão é imposta externamente e alguns campos têm divergência diferente de zero. O solver não impõe incompressibilidade, conservação rigorosa de massa ou a dinâmica completa de Navier–Stokes. O módulo experimental `vortices.py` permanece fora da execução e depende de interfaces ausentes na versão atual.
+
+### Comparações visuais
+
+Cada par usa o mesmo estado inicial e a mesma sequência de eventos, variando somente a propriedade indicada. As imagens foram capturadas na saída do Pygame com SDL dummy. O corante usa escala fixa.
+
+- [Difusão, viscosidade e densidade](evidencias/propriedades-transporte.png)
+- [Pressão, velocidade base e inserção de corante](evidencias/propriedades-interacao.png)
+- [Painel e inserção de corante em resolução original](evidencias/painel-propriedades.png)
+
+No campo nulo, o pico de concentração caiu de 0,999 para 0,665 com o aumento de $D$ após 181 quadros. A viscosidade máxima baixou o pico da velocidade de 0,551 para 0,259 m/s, enquanto a região acima de 0,1 m/s passou de 488 a 532 nós. Para o mesmo gesto, a densidade de 3,0 produziu pico de 0,248 m/s e a densidade de 0,5 produziu 1,486 m/s.
+
+### Testes e desempenho da versão final
+
+A `main` de referência (`48b09f3`) executou 34 testes com 14 falhas de integração. A versão final executou 45 testes com sucesso. Os eventos agora acionam os controles do menu. As verificações cobrem, entre outros casos, pressão sem conexão entre bordas, viscosidade zero, propagação viscosa, densidade aplicada a impulsos e forças, fonte estática a 25/50/100 FPS, e o mesmo campo passado ao solver e ao desenho.
+
+Medições de 300 quadros após 30 de aquecimento, em janela nominal de 1280 × 720, modo Combinado, densidade visual média, driver SDL dummy e Python 3.14 com pygame-ce 2.5.8. As medições limitadas usam o alvo de 60 FPS. As sem limitador usam intervalo fixo equivalente a 60 Hz para medir capacidade do loop, sem compositor.
+
+| Cenário | Main em FPS | Final em FPS | p95 do tempo de quadro antes/depois |
+| --- | ---: | ---: | ---: |
+| Repouso com limitador | 61,93 | 62,03 | 16,81 / 16,81 ms |
+| Arraste repulsivo com limitador | 61,75 | 61,91 | 17,03 / 16,88 ms |
+| Repouso sem limitador | 235,23 | 216,01 | 4,55 / 4,86 ms |
+| Arraste repulsivo sem limitador | 219,85 | 208,07 | 4,97 / 5,17 ms |
+
+O ensaio `python -m tests.ensaio_propriedades` percorreu os quatro modos de interação, três visualizações, nove campos e extremos dos sliders. Foram **18.618 quadros em 301,040 s**, com média de **61,85 FPS**, pico de concentração **2,026715** e pico de velocidade total **2,502243 m/s simulados**. Cada quadro foi verificado quanto à finitude, à faixa de concentração, ao formato da grade e ao limite temporal de estabilidade do transporte. A avaliação usou entrada sintética e SDL dummy. O desempenho com compositor e a ergonomia com mouse físico permanecem sem medição nesta versão.

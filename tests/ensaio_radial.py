@@ -15,6 +15,7 @@ import main
 from calcs import campo_horizontal, campo_rotacao, criar_grade
 from default import PERTURBACAO_MAXIMA, Nx, Ny
 from simulacao import calcular_dt
+from tests.test_controles import controle
 
 
 def executar():
@@ -38,21 +39,22 @@ def executar():
         pos = (640, 360)
         if movimento in (2, 3, 4):
             pos = round(640 + 220*sin(4*tempo)), round(360 + 135*sin(5*tempo))
-        esquerdo, direito = movimento in (3, 4), movimento != 4
+        esquerdo, direito = True, movimento == 3
         lote = ler_eventos()
         if fase != fase_anterior:
             lote += [pg.event.Event(pg.MOUSEBUTTONUP, button=b, pos=pos) for b in (1, 3)]
-            modos = (pg.K_F1, pg.K_F2, pg.K_F3)
+            modos = ("Corante", "Vetores", "Combinado")
             campo = campo_rotacao(*criar_grade()) if fase % 2 == 0 else campo_horizontal()
-            tecla_campo = pg.K_2 if fase % 2 == 0 else pg.K_1
-            lote += [pg.event.Event(pg.KEYDOWN, key=k)
-                     for k in (tecla_campo, pg.K_r, modos[fase % 3])]
+            campo_nome = "rotacao" if fase % 2 == 0 else "horizontal"
+            modo_mouse = "direcional" if movimento in (3, 4) else "pontos"
+            lote += [controle(f"campo:{campo_nome}"), controle("reset"),
+                     controle(f"exibicao:{modos[fase % 3]}"), controle(f"modo_mouse:{modo_mouse}")]
             lote += [pg.event.Event(pg.MOUSEWHEEL, y=y)
                      for y in (-100, (0, 9, 17)[fase % 3])]
             lote += [pg.event.Event(pg.MOUSEBUTTONDOWN, button=b, pos=pos)
                      for b, ativo in ((1, esquerdo), (3, direito)) if ativo]
             if movimento == 0:
-                lote.append(pg.event.Event(pg.MOUSEBUTTONUP, button=3, pos=pos))
+                lote.append(pg.event.Event(pg.MOUSEBUTTONUP, button=1, pos=pos))
             fase_anterior = fase
         if movimento in (2, 3, 4):
             lote.append(pg.event.Event(pg.MOUSEMOTION, pos=pos, buttons=(esquerdo, 0, direito)))
